@@ -5,7 +5,7 @@ import XCTest
 /// Rebuilds sample-workspace/ and sample-full-texts/ through the core API,
 /// so the sample is always valid:
 ///
-///     MAKE_SAMPLE=$PWD swift test --filter MakeSampleTests
+///     MAKE_SAMPLE=$PWD/.. swift test --filter MakeSampleTests   # from macos/
 ///
 /// Without MAKE_SAMPLE it builds the sample in a temporary folder and checks
 /// that it loads back unchanged.

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>qdvc.empirics.gtk4app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>QDVC Empirics</name>
+  <summary>Qualitative data analysis in plain YAML files</summary>
+  <url type="homepage">https://github.com/qdvc-apps/qdvc-empirics</url>
+  <developer id="io.github.qdvc_apps">
+    <name>QDVC</name>
+  </developer>
+  <description>
+    <p>
+      Code interview transcripts, field notes and articles: highlight selections, code them to open codes,
+      build theorising codes from those, write down why each piece of evidence counts, and answer attribute
+      sheets about files, interviewees and codes. Deductive layers apply interview protocols and a priori codes
+      defined beforehand; inductive layers hold what emerges from the data.
+    </p>
+    <p>
+      The analysis is kept in a folder of small YAML files that diffs cleanly in Git, shared with the macOS
+      edition; transcripts, PDFs and consent forms stay in a separate full-texts folder. The app works entirely
+      offline.
+    </p>
+  </description>
+  <launchable type="desktop-id">qdvc.empirics.gtk4app.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+</component>

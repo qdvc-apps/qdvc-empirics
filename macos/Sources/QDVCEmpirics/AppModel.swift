@@ -723,6 +723,12 @@ final class AppModel {
             signature = now
             // A file restored to its previous version through Git, say.
             forgetStaleDocuments(old: old, new: project)
+            // PDF selections are found again in this edition's page text
+            // (realignPDFSelections), in memory only: do it again.
+            verified = verified.filter { project.files[$0]?.kind != .pdf }
+            if let open = openFileKey, project.files[open]?.kind == .pdf {
+                DispatchQueue.main.async { [weak self] in self?.prepareDocument(open) }
+            }
             if changed {
                 undoManager?.removeAllActions()
                 validateState()
@@ -1101,7 +1107,10 @@ final class AppModel {
             edit { $0.files[key]?.fingerprint = fp }
             return
         }
-        guard file.fingerprint != fp else { return }
+        guard file.fingerprint != fp else {
+            if file.kind == .pdf { realignPDFSelections(key, pages: pages) }
+            return
+        }
         var p = project
         let result = Anchoring.reanchor(&p, file: key, pages: pages)
         p.files[key]?.fingerprint = fp
@@ -1116,6 +1125,23 @@ final class AppModel {
         }
         if result.moved == 0 && result.lost.isEmpty { text += " All selections are still in place." }
         notice = Notice(text: text, isWarning: !result.lost.isEmpty)
+    }
+
+    /// A PDF's page text differs a little between PDFKit (this edition) and
+    /// Poppler (the GTK 4 edition): spacing, line breaks. A selection made in
+    /// the other edition whose stored quote isn't at its offsets here is
+    /// found again by its quote, near where it was (`Anchoring.reanchor`).
+    /// The new positions stay in memory, so opening a PDF never changes the
+    /// workspace by itself: they are written with the next change to that
+    /// file's selections. Selections that can't be found are flagged.
+    private func realignPDFSelections(_ key: String, pages: [String]) {
+        var p = project
+        let result = Anchoring.reanchor(&p, file: key, pages: pages)
+        lostSelections.formUnion(result.lost)
+        guard result.moved > 0, p != project else { return }
+        project = p
+        changeCount += 1
+        index = ProjectIndex(p)
     }
 
     /// After a change that points a file at another full-text, or at

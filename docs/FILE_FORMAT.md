@@ -1,6 +1,7 @@
 # QDVC Empirics — Workspace File Format (format 1)
 
-A project's workspace is a folder. Every file is UTF-8 YAML with `\n` line
+A project's workspace is a folder, read and written byte for byte the same
+by both editions (`macos/` and `gtk4/`). Every file is UTF-8 YAML with `\n` line
 endings, small, and written only when its content changes, so the folder
 works well in Git: researchers coding different files, or in different
 layers, touch different files.
@@ -72,7 +73,8 @@ items come and go. Refer to items by key in anything that must last.
 ## YAML
 
 The app reads and writes a subset of YAML (no anchors, aliases, tags or
-multiple documents; see Sources/EmpiricsCore/YAML.swift). Multi-line text is
+multiple documents; see macos/Sources/EmpiricsCore/YAML.swift and
+gtk4/qdvc/yamlio.py). Multi-line text is
 written as a literal block (`|`); everything else on one line, quoted only
 when needed. Values are read as text, so `true`, `2026-03-14` and `0042` are
 never reinterpreted. Unknown keys are ignored, missing ones take defaults.
@@ -188,7 +190,16 @@ selections:
 (the units of NSString) in the file's text after normalisation: decoded as
 UTF-8 (or UTF-16 with a byte-order mark, else Windows-1252), byte-order mark
 removed, line endings as `\n`. For PDFs, they count into each page's text as
-PDFKit extracts it.
+the edition's PDF library extracts it: PDFKit in the macOS edition, Poppler in
+the GTK 4 edition. The two extract the same page slightly differently
+(spacing, line breaks), so on opening a PDF each edition checks every
+selection's stored quote at its offsets and, where it isn't there, finds it
+again by its quote near its old position (exactly, or else ignoring
+differences in white space). The new offsets are kept in memory and written
+only with the next change to that file's selections, so opening a PDF in the
+other edition never changes the workspace by itself. Selections without a
+stored quote can't be checked this way; keep `store_quotes` on when both
+editions code the same PDFs.
 
 **Quotes** are written while `store_quotes` is true (and never for irrelevant
 selections). When a file's fingerprint changes, selections whose quote is no

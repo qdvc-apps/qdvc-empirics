@@ -1,0 +1,85 @@
+# Flatpak manifest for local use (no Flathub publishing): scripts/build-app.sh
+# builds and installs it for the current user.
+#
+# Sandbox: no network (there is no --share=network, so the app has no network
+# access at all; check with Flatseal), and the home folder for workspaces and
+# full-texts (--filesystem=home; narrow or widen it in Flatseal). Everything
+# else the app needs is in the GNOME runtime (Python, PyGObject, pycairo,
+# GTK 4, libadwaita) except Poppler, which renders and reads PDFs: the GNOME
+# runtime has no PDF library, so Poppler is built here from its release
+# archives, pinned by checksum (the same sources and options as Flathub's
+# Evince, plus GObject introspection for Python). Building downloads those
+# two archives once (flatpak-builder caches them); the app itself never
+# touches the network.
+app-id: qdvc.empirics.gtk4app
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: qdvc-empirics
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/pkgconfig
+  - /share/gir-1.0
+  - /share/man
+  - '*.la'
+  - '*.a'
+modules:
+  - name: popplerdata
+    no-autogen: true
+    make-install-args:
+      - prefix=/app
+    sources:
+      - type: archive
+        url: https://poppler.freedesktop.org/poppler-data-0.4.12.tar.gz
+        sha256: c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74
+
+  - name: poppler
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR=/app/lib
+      - -DCMAKE_INSTALL_INCLUDEDIR=/app/include
+      - -DBUILD_GTK_TESTS=OFF
+      - -DBUILD_CPP_TESTS=OFF
+      - -DBUILD_MANUAL_TESTS=OFF
+      - -DENABLE_CPP=OFF
+      - -DENABLE_BOOST=OFF
+      - -DENABLE_UTILS=OFF
+      - -DENABLE_GLIB=ON
+      - -DENABLE_GOBJECT_INTROSPECTION=ON
+      - -DENABLE_LIBOPENJPEG=openjpeg2
+      - -DENABLE_QT5=OFF
+      - -DENABLE_QT6=OFF
+    cleanup:
+      - /bin
+    sources:
+      - type: archive
+        url: https://poppler.freedesktop.org/poppler-26.11.0.tar.xz
+        sha256: 41c32680160addf5a8dd7a830e4869c01e9f6bee1abb91e44fabd1ba9d7828fb
+
+  - name: qdvc-empirics
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - build
+          - .flatpak-builder
+          - tests
+          - tools
+    build-commands:
+      - install -d /app/share/qdvc-empirics
+      - cp -r qdvc qdvc_empirics.py /app/share/qdvc-empirics/
+      - find /app/share/qdvc-empirics -name __pycache__ -prune -exec rm -rf {} +
+      - python3 -m compileall -q /app/share/qdvc-empirics
+      - install -Dm755 data/qdvc-empirics.sh /app/bin/qdvc-empirics
+      - install -Dm644 data/qdvc.empirics.gtk4app.desktop /app/share/applications/qdvc.empirics.gtk4app.desktop
+      - install -Dm644 data/qdvc.empirics.gtk4app.metainfo.xml /app/share/metainfo/qdvc.empirics.gtk4app.metainfo.xml
+      - install -Dm644 data/icons/hicolor/scalable/apps/qdvc.empirics.gtk4app.svg /app/share/icons/hicolor/scalable/apps/qdvc.empirics.gtk4app.svg
+      - install -Dm644 data/icons/hicolor/symbolic/apps/qdvc.empirics.gtk4app-symbolic.svg /app/share/icons/hicolor/symbolic/apps/qdvc.empirics.gtk4app-symbolic.svg

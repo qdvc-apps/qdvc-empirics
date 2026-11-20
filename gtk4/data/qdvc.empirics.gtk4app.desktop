@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=QDVC Empirics
+GenericName=Qualitative Data Analysis
+Comment=Code interview transcripts, field notes and articles, with the analysis kept in plain YAML files
+Exec=qdvc-empirics %F
+Icon=qdvc.empirics.gtk4app
+Terminal=false
+Categories=Office;Science;Education;
+Keywords=qualitative;coding;QDA;interview;transcript;codebook;grounded theory;YAML;
+StartupNotify=true
+StartupWMClass=qdvc-empirics

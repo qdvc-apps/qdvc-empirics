@@ -1,9 +1,10 @@
 # QDVC Empirics for macOS — Maintenance Guide
 
 The one rule that matters most: **the workspace is the contract.** The files
-the app writes are documented in [FILE_FORMAT.md](FILE_FORMAT.md) and
-checked by the unit tests. Any change to a file name or to the bytes of a
-file is a format change: update FILE_FORMAT.md and the tests with it.
+the app writes are documented in [../../docs/FILE_FORMAT.md](../../docs/FILE_FORMAT.md),
+shared with the GTK 4 edition in `../gtk4`, and checked by the unit tests of
+both. Any change to a file name or to the bytes of a file is a format
+change: update FILE_FORMAT.md, both editions and their tests together.
 
 The second: **no network, and full-texts are written only when the
 researcher confirms an edit to a text file's text.** See §Network and
@@ -20,9 +21,10 @@ tools/make_icon.py            regenerates Resources/AppIcon.{svg,icns}
 scripts/build-app.sh          builds (with the newest Xcode), signs sandboxed
 Resources/Info.plist          bundle id org.qdvc.empirics.mac
 Resources/QDVCEmpirics.entitlements   sandbox, user-selected files, bookmarks; NO network
-sample-workspace/             a worked example (regenerate, below)
-sample-full-texts/            its full-texts
-docs/                         DESIGN, FILE_FORMAT, this guide
+docs/                         DESIGN, this guide
+../sample-workspace/          a worked example, shared with the GTK 4 edition (regenerate, below)
+../sample-full-texts/         its full-texts
+../docs/FILE_FORMAT.md        the workspace format, shared with the GTK 4 edition
 ```
 
 `EmpiricsCore` builds and tests on Linux (Swift 5.10 or later), which is how
@@ -59,8 +61,8 @@ template geometry, matching the other QDVC apps. `--preview` also writes
 
 ### 1.2 Sample
 
-`MAKE_SAMPLE=$PWD swift test --filter MakeSampleTests` rebuilds
-`sample-workspace/` and `sample-full-texts/` through the core API (so they
+`MAKE_SAMPLE=$PWD/.. swift test --filter MakeSampleTests` (from `macos/`)
+rebuilds the shared `../sample-workspace/` and `../sample-full-texts/` through the core API (so they
 are always valid), with repeatable keys and timestamps, so regenerating
 changes nothing unless the generator changed.
 
