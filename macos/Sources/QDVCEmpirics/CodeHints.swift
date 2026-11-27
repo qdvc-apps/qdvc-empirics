@@ -18,6 +18,9 @@ final class CodeHintsState {
     @ObservationIgnored private var visible: ClosedRange<Double> = 0...0
 
     /// New places for the selections, or a new part of the file on screen.
+    /// On the main actor, as the model is (the class itself isn't, so a
+    /// view's `@State` can create it).
+    @MainActor
     func update(_ model: AppModel, marks: [OffscreenCodes.Mark]? = nil, visible: ClosedRange<Double>? = nil) {
         if let marks { self.marks = marks }
         if let visible { self.visible = visible }
@@ -116,7 +119,7 @@ struct CodeHintPanel: View {
 /// coordinates, reported as it scrolls (as SpeakerMargin finds it). Put it
 /// in the background of the scrolled content.
 struct VisibleRangeReader: View {
-    var onChange: (ClosedRange<Double>) -> Void
+    var onChange: @MainActor (ClosedRange<Double>) -> Void
 
     var body: some View {
         GeometryReader { geo in
