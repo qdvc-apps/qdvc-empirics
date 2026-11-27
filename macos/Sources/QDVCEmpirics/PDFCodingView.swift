@@ -81,6 +81,9 @@ final class CodingPDFView: PDFView {
     var onKey: ((String) -> Bool)?
     /// A click without dragging: (page index, character index), or nil off text.
     var onClickAt: ((Int, Int)?) -> Void = { _ in }
+    /// A double-click on text (page index, character index); true if it was
+    /// taken (a coded highlight), so it doesn't also select the word.
+    var onDoubleClickAt: ((Int, Int)) -> Bool = { _ in false }
     /// Context-menu items, given the page under the pointer.
     var extraMenuItems: ((Int?) -> [NSMenuItem])?
 
@@ -91,6 +94,17 @@ final class CodingPDFView: PDFView {
             return
         }
         super.keyDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let doc = document {
+            let point = convert(event.locationInWindow, from: nil)
+            if let page = page(for: point, nearest: false) {
+                let index = page.characterIndex(at: convert(point, to: page))
+                if index >= 0, onDoubleClickAt((doc.index(for: page), index)) { return }
+            }
+        }
+        super.mouseDown(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -153,6 +167,10 @@ struct PDFCodingRepresentable: NSViewRepresentable {
         c.view = view
         view.onKey = { [weak c] key in c?.handleKey(key) ?? false }
         view.onClickAt = { [weak c] hit in c?.clicked(hit) }
+        view.onDoubleClickAt = { [weak c] hit in
+            guard let parent = c?.parent else { return false }
+            return parent.model.flashOpenCodes(file: parent.fileKey, page: hit.0, offset: hit.1)
+        }
         view.extraMenuItems = { [weak c] page in c?.menuItems(page: page) ?? [] }
         NotificationCenter.default.addObserver(c, selector: #selector(Coordinator.selectionChanged(_:)),
                                                name: .PDFViewSelectionChanged, object: view)

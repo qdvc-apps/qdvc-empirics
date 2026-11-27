@@ -53,14 +53,16 @@ sections:
 - **Deductive** (defined upfront): Protocols, Interviewees, Attribute
   Sheets, A Priori Codes.
 - **Inductive** (emerging from the data): Open Codes, Theorising Codes.
-- **Reports:** Inductive Coding Chart, Attribute Sheet Report, Protocol
-  Responses, Protocol Outcomes.
+- **Reports:** Inductive Coding Chart, Interactions Chart, Attribute Sheet
+  Report, Protocol Responses, Protocol Outcomes.
 - **Working Area:** the files, open codes, theorising codes, attribute sheets and people
   you are working on, one line each: an icon, the title and the working
   identifier (coloured like the code, or orange or green for a file in
   progress or coded). Double-click a row in any table to open its page and
   put it here; right-click to move it up or down, or to remove it (or the
-  others). It is remembered on this Mac.
+  others). It works like a tab bar: ⌘W takes the page on show out of it and
+  shows the next one (or, at the end, the one before). It is remembered on
+  this Mac.
 
 **Working identifiers.** Every empirical file, protocol, attribute sheet, a
 priori code, open code, theorising code, researcher and interviewee has a short
@@ -189,6 +191,11 @@ retrace your steps. The pages of single items are:
 - Click a highlight to focus it. The inspector shows its quote, speaker,
   codes, and for each code an **interpretation memo**: why this is evidence
   for the code (the "Interpretation" entity of Wang 2022, Figure 2).
+- **Double-click a highlight** with open codes (text or PDF) to open the
+  Inductive Coding Chart with those open codes flashing. **Double-click a
+  speaker's name** in the left margin to open the Interactions Chart with
+  that researcher or interviewee flashing. (If the chart is in its own
+  window, that window comes forward instead.)
 - Everything is on Edit › Undo (⌘Z). Changes are saved as you go.
 - The keyboard button in the coding bar lists every key. Go › Next File Not
   Yet Coded (⌥⌘N) and the status menu in the toolbar (Not Started, In
@@ -266,8 +273,11 @@ project and applied on deductive layers. A **protocol** is a predefined set
 of items (the questions of an interview protocol, the sections of an
 article), each with a short label and its full wording, that each file
 follows in part or in whole; in a file, an item's *prompt* and *response*
-are marked as protocol segments (above). Its page edits the items (add,
-reorder, delete); its inspector shows which files follow it and how many
+are marked as protocol segments (above). Its page opens for reading (the
+title, description and each item's label and wording); **Edit** opens the
+editor (add, reorder, delete items) and **Done** goes back to reading. A
+protocol just made, and Edit Items… in its inspector, open the editor
+directly. Its inspector shows which files follow it and how many
 segments each item has. An **a priori code** is defined before coding, with
 its codebook entry: name, definition, what is included and excluded, an
 ideal example, a counter-example (a near miss) and its source; its page
@@ -285,10 +295,28 @@ mapping files, quote storage and interrelation types.
 active layer, or the first inductive one). Empirical files on the
 left, linked to the open codes with evidence in them, linked to the theorising
 codes they are evidence for; theorising codes built on other theorising codes sit
-further right. Each item is one line (icon, title, working identifier).
-Click one to light up everything it is linked to and see it in the
-inspector; double-click to open it. Items nothing links to are left out
-unless you ask for them.
+further right. Each item is one line (icon, title, working identifier), or
+more with the toolbar's Lines menu. Click one to light up everything it is
+linked to and see it in the inspector; double-click to open it. Items
+nothing links to are left out unless you ask for them.
+
+**Interactions Chart** (Go menu): how researchers and interviewees have
+crossed paths through the empirical files. Researchers on the left,
+empirical files in the middle, interviewees on the right, linked wherever a
+person is assigned to one of a file's speakers (File inspector ›
+Speakers…). It works like the Inductive Coding Chart: click to light up,
+double-click to open, unlinked people and files on request.
+
+Either chart can **open in a new window** (the button in its bar), to keep
+it beside a file while you code. While it is there, its page in the main
+window says so; closing that window (its close button, or ⌘W) brings the
+chart back.
+
+**Lines** (the toolbar): 1 to 4. Above one line, the items in both charts
+and the rows of Empirical Files, Open Codes, Theorising Codes, Protocol
+Responses and Protocol Outcomes are that many lines tall, even when their
+text is shorter (centred top to bottom), so long titles and names can be
+read in full. Remembered on this Mac.
 
 **Attribute Sheet Report** (Go menu): choose an attribute sheet in the bar below and see every
 response to it in one table: a row per response sheet (and per associated
@@ -441,6 +469,7 @@ icon template, built like the other QDVC apps' icons. It appears in the
 | ⌥⌘I | Inspector |
 | ⇧⌘1 | Welcome window |
 | ⌘R | Reload from disk |
+| ⌘W | Close a chart's own window; in the main window, remove the page on show from the Working Area (else nothing) |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 
 ## Licence of the paper

@@ -14,7 +14,7 @@ its researcher's initials, in orange, and everyone's answer as a tooltip.
 
 from __future__ import annotations
 
-from gi.repository import Gio, GObject, Gtk
+from gi.repository import Gio, GObject, Gtk, Pango
 
 from .. import textfold
 from .. import ui_prefs as U
@@ -24,6 +24,9 @@ from . import gtk4_widgets as w
 NUMERIC = frozenset({"no", "selections", "evidence", "files", "questions", "items", "links", "transcripts", "sheets"})
 WIDTH_CHARS = {"title": 22, "description": 26, "definition": 26, "path": 22, "first": 14, "last": 14, "real": 14,
                "applies": 12, "consent": 12, "parents": 10, "built": 10, "no": 5}
+
+#: The list pages whose rows follow the header bar's Lines menu.
+LINES_PAGES = frozenset({"files", "openCodes", "theorisingCodes"})
 
 TARGET_OF_PAGE = {"files": AttributeSheetTarget.FILES, "interviewees": AttributeSheetTarget.INTERVIEWEES,
                   "openCodes": AttributeSheetTarget.OPEN_CODES,
@@ -40,6 +43,23 @@ class Row(GObject.Object):
         self.tips = tips or {}
         self.colour = colour
         self.warn = warn or set()
+
+
+def fit_lines(lab: Gtk.Label, lines: int, box: Gtk.Widget = None) -> None:
+    """Makes a cell N lines tall: its text wraps onto up to N lines (then
+    ends with an ellipsis), and the cell is that tall even when its text is
+    shorter, the text centred top to bottom. One line leaves it as it was."""
+    if lines <= 1:
+        return
+    lab.set_wrap(True)
+    lab.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    lab.set_lines(lines)
+    lab.set_ellipsize(Pango.EllipsizeMode.END)
+    lab.set_yalign(0.5)
+    line = lab.create_pango_layout("Ag").get_pixel_size()[1]
+    (box or lab).set_size_request(-1, lines * line)
+    if box is not None:
+        lab.set_valign(Gtk.Align.CENTER)
 
 
 def initials(name: str) -> str:
@@ -138,7 +158,7 @@ class ListPage:
 
     def _build_columns(self) -> None:
         sig = (tuple(self._spec()), tuple((s.key, q.key, q.label) for s, q in self._question_columns()),
-               self.s.show_real_names)
+               self.s.show_real_names, self.lines)
         if sig == self._columns_signature:
             return
         self._columns_signature = sig
@@ -153,8 +173,15 @@ class ListPage:
             col.set_resizable(True)
             self.view.append_column(col)
 
+    @property
+    def lines(self) -> int:
+        """How many lines tall the rows are (the Lines menu, on the pages
+        that follow it)."""
+        return self.s.row_lines if self.page in LINES_PAGES else 1
+
     def _column(self, cid: str, title: str, expand: bool) -> Gtk.ColumnViewColumn:
         factory = Gtk.SignalListItemFactory()
+        lines = self.lines
 
         def setup(_f, item):
             # Rows are measured before they are bound, so text columns ask for a sensible width.
@@ -162,12 +189,14 @@ class ListPage:
                 name = w.label("", ellipsize=True)
                 name.set_width_chars(22)
                 box = w.hbox(w.dot("#8e8e93"), name, spacing=8)
+                fit_lines(name, lines, box)
                 item.set_child(box)
             else:
                 lab = w.label("", ellipsize=True)
                 lab.set_width_chars(WIDTH_CHARS.get(cid, 4 if cid in NUMERIC else 14))
                 if cid in NUMERIC:
                     lab.add_css_class("numeric")
+                fit_lines(lab, lines)
                 item.set_child(lab)
 
         def bind(_f, item):

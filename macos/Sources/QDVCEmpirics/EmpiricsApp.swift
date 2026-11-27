@@ -37,6 +37,23 @@ struct EmpiricsApp: App {
             TextEditingCommands()
         }
 
+        // The charts, popped out of the main window (each chart's Open in
+        // New Window). Closing one puts the chart back in the main window.
+        // (Written out: scene builders have no ForEach.)
+        Window(ChartKind.coding.title, id: ChartKind.coding.windowID) {
+            ChartWindowContent(kind: .coding)
+                .environment(model)
+                .frame(minWidth: 520, minHeight: 360)
+        }
+        .defaultSize(width: 1100, height: 760)
+
+        Window(ChartKind.interactions.title, id: ChartKind.interactions.windowID) {
+            ChartWindowContent(kind: .interactions)
+                .environment(model)
+                .frame(minWidth: 520, minHeight: 360)
+        }
+        .defaultSize(width: 1100, height: 760)
+
         Settings {
             SettingsView()
                 .environment(model)
@@ -122,6 +139,12 @@ struct EmpiricsCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
+            // ⌘W: a chart's own window closes (as with its close button); in
+            // the main window, the item on show leaves the Working Area, as if
+            // it were a tab bar; anywhere else it does nothing.
+            Button(model.closeCommandTitle) { model.closeCommand() }
+                .keyboardShortcut("w")
+                .disabled(!model.canClose)
             Button("Save Now") { model.flushSaves() }
                 .keyboardShortcut("s")
                 .disabled(!model.isOpen)
@@ -236,7 +259,8 @@ struct EmpiricsCommands: Commands {
                                                   ("Protocols", .protocols), ("Interviewees", .interviewees),
                                                   ("Attribute Sheets", .attributeSheets), ("A Priori Codes", .aprioriCodes),
                                                   ("Open Codes", .openCodes), ("Theorising Codes", .theorisingCodes),
-                                                  ("Inductive Coding Chart", .codingChart), ("Attribute Sheet Report", .attributeSheetReport),
+                                                  ("Inductive Coding Chart", .codingChart), ("Interactions Chart", .interactionsChart),
+                                                  ("Attribute Sheet Report", .attributeSheetReport),
                                                   ("Protocol Responses", .protocolResponses), ("Protocol Outcomes", .protocolOutcomes)]
             // ⌃⌘1 … ⌃⌘9, then ⌃⌘0 for the tenth; the rest have none.
             ForEach(Array(pages.enumerated()), id: \.offset) { i, page in

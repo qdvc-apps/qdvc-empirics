@@ -1,7 +1,9 @@
 import Foundation
 
 // The data behind the Reports pages: the Inductive Coding Chart (files → open codes
-// → theorising codes) and the Attribute Sheet Report (every response to an attribute sheet).
+// → theorising codes), the Interactions Chart (researchers → files → interviewees),
+// the Attribute Sheet Report (every response to an attribute sheet), Protocol
+// Responses and Protocol Outcomes.
 // Worked out here, without any interface, so they can be tested.
 
 // MARK: - Inductive Coding Chart
@@ -117,12 +119,6 @@ public struct CodingChart: Equatable {
             : layer.codes.keys.filter { !linked.contains($0) }.count + p.files.keys.filter { !linked.contains($0) }.count
         func keep(_ key: String) -> Bool { includeUnlinked || linked.contains(key) }
 
-        func byTitle(_ items: [(key: String, title: String)]) -> [String] {
-            items.sorted { a, b in
-                let c = a.title.localizedStandardCompare(b.title)
-                return c == .orderedSame ? a.key < b.key : c == .orderedAscending
-            }.map(\.key)
-        }
         var columns: [[String]] = [
             byTitle(files.map { ($0.key, $0.displayTitle) }),
             byTitle(open.filter { keep($0.key) }.map { ($0.key, $0.name) }),
@@ -138,6 +134,15 @@ public struct CodingChart: Equatable {
         let sortedEdges = edges.sorted { ($0.from, $0.to) < ($1.from, $1.to) }
         let ordered = reduceCrossings(columns, edges: sortedEdges)
         return CodingChart(columns: ordered, edges: sortedEdges, unlinked: unlinked)
+    }
+
+    /// Keys in natural order of their titles (ties by key), as the working
+    /// identifiers are numbered.
+    static func byTitle(_ items: [(key: String, title: String)]) -> [String] {
+        items.sorted { a, b in
+            let c = a.title.localizedStandardCompare(b.title)
+            return c == .orderedSame ? a.key < b.key : c == .orderedAscending
+        }.map(\.key)
     }
 
     /// Barycentre ordering: each column is sorted by the mean position of
@@ -177,6 +182,46 @@ public struct CodingChart: Equatable {
             for c in stride(from: columns.count - 2, through: 0, by: -1) { sweep(c, towardLeft: false) }
         }
         return columns
+    }
+}
+
+// MARK: - Interactions Chart
+
+/// How researchers and interviewees have crossed paths through the
+/// empirical files: researchers on the left, files in the middle,
+/// interviewees on the right. A person is linked to a file when they are
+/// assigned to one of its speakers (the Interlocutor layer), nothing else.
+/// It has the Inductive Coding Chart's shape (columns, edges from left to
+/// right, what was left out), so it is drawn, lit up and ordered the same
+/// way.
+public enum InteractionsChart {
+    public static func make(_ p: Project, includeUnlinked: Bool = false) -> CodingChart {
+        var edges = Set<CodingChart.Edge>()
+        for map in p.speakerMaps.values where p.files[map.fileKey] != nil {
+            for a in map.assignments {
+                if p.researcher(a.person) != nil {
+                    edges.insert(CodingChart.Edge(from: a.person, to: map.fileKey))
+                } else if p.interviewee(a.person) != nil {
+                    edges.insert(CodingChart.Edge(from: map.fileKey, to: a.person))
+                }
+            }
+        }
+        var linked = Set<String>()
+        for e in edges {
+            linked.insert(e.from)
+            linked.insert(e.to)
+        }
+        func keep(_ key: String) -> Bool { includeUnlinked || linked.contains(key) }
+        let everyone: [String] = p.researchers.map(\.key) + Array(p.files.keys) + p.interviewees.map(\.key)
+        let unlinked = includeUnlinked ? 0 : everyone.filter { !linked.contains($0) }.count
+        let columns: [[String]] = [
+            CodingChart.byTitle(p.researchers.filter { keep($0.key) }.map { ($0.key, $0.fullName) }),
+            CodingChart.byTitle(p.files.values.filter { keep($0.key) }.map { ($0.key, $0.displayTitle) }),
+            CodingChart.byTitle(p.interviewees.filter { keep($0.key) }.map { ($0.key, $0.fullName) }),
+        ]
+        let sortedEdges = edges.sorted { ($0.from, $0.to) < ($1.from, $1.to) }
+        return CodingChart(columns: CodingChart.reduceCrossings(columns, edges: sortedEdges),
+                           edges: sortedEdges, unlinked: unlinked)
     }
 }
 

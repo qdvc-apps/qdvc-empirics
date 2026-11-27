@@ -68,6 +68,8 @@ struct TurnSpec: Equatable {
     var range: NSRange
     var name: String
     var color: NSColor
+    /// The researcher or interviewee speaking, or "" if unknown.
+    var person: String = ""
 }
 
 /// A stripe or turn placed beside its lines.
@@ -91,6 +93,8 @@ struct PlacedMark: Identifiable, Equatable {
     /// The selection it stands for, when that isn't its id (a selection
     /// across PDF pages has a mark per page).
     var selection: String = ""
+    /// Speaker turns: the researcher or interviewee speaking ("" if unknown).
+    var person: String = ""
 
     /// The selection to focus when it is clicked.
     var target: String { selection.isEmpty ? id : selection }
@@ -185,7 +189,8 @@ struct TextCodingView: View {
                                 .frame(maxHeight: .infinity, alignment: .top)
                         }
                         if speakers {
-                            SpeakerMargin(marks: turnMarks, width: layout.speaker)
+                            SpeakerMargin(marks: turnMarks, width: layout.speaker,
+                                          onDoubleClick: { model.flashPerson($0) })
                                 .frame(width: layout.speaker)
                                 .frame(maxHeight: .infinity, alignment: .top)
                         } else {
@@ -233,6 +238,7 @@ struct TextCodingView: View {
             position: model.positions[fileKey],
             onSelection: { spans in model.documentSelectionChanged(file: fileKey, spans: spans) },
             onClick: { offset in model.documentClicked(file: fileKey, page: nil, offset: offset) },
+            onDoubleClick: { offset in model.flashOpenCodes(file: fileKey, page: nil, offset: offset) },
             onKey: { key, tv in handleKey(key, tv) },
             onPlaced: { s, t, g in
                 stripes = s
@@ -332,7 +338,8 @@ struct TextCodingView: View {
                 d.headers.append(.init(range: NSRange(location: t.header.start, length: t.header.length), color: color))
                 let end = max(t.header.end, t.body.end)
                 d.turns.append(TurnSpec(range: NSRange(location: t.header.start, length: end - t.header.start),
-                                        name: model.speakerName(t.label, in: fileKey), color: color))
+                                        name: model.speakerName(t.label, in: fileKey), color: color,
+                                        person: model.person(forSpeaker: t.label, in: fileKey) ?? ""))
             }
         }
         return d
@@ -638,6 +645,9 @@ struct CodeNameMargin: View {
 struct SpeakerMargin: View {
     var marks: [PlacedMark]
     var width: CGFloat
+    /// Double-click on a name: the person speaking (shown in the
+    /// Interactions Chart).
+    var onDoubleClick: (String) -> Void = { _ in }
 
     /// The name's thickness across the margin, and its longest length.
     static let thickness: CGFloat = 14
@@ -689,7 +699,8 @@ struct SpeakerMargin: View {
                         .frame(width: 2, height: max(8, m.height))
                         .offset(x: lineX - 1, y: m.y)
                     let length = lengths[m.id] ?? Self.thickness
-                    SpeakerLabel(name: m.text, color: color, length: length)
+                    SpeakerLabel(name: m.text, color: color, length: length, person: m.person,
+                                 onDoubleClick: onDoubleClick)
                         .offset(x: lineX - Self.gap - Self.thickness,
                                 y: Self.centreY(m, length: length, visible: visible) - length / 2)
                 }
@@ -705,6 +716,8 @@ struct SpeakerLabel: View {
     var name: String
     var color: Color
     var length: CGFloat
+    var person: String = ""
+    var onDoubleClick: (String) -> Void = { _ in }
 
     var body: some View {
         let t = SpeakerMargin.thickness
@@ -718,7 +731,13 @@ struct SpeakerLabel: View {
             .rotationEffect(.degrees(-90))
             .frame(width: t, height: length)
             .contentShape(Rectangle())
-            .help(name)
+            .onTapGesture(count: 2) { if !person.isEmpty { onDoubleClick(person) } }
+            .help(tooltip)
+    }
+
+    /// A plain String, so `.help` takes its String overload.
+    var tooltip: String {
+        person.isEmpty ? name : name + "\nDouble-click to show in the Interactions Chart"
     }
 }
 
@@ -889,6 +908,30 @@ final class CodingNSTextView: NSTextView {
     var onKey: ((String, CodingNSTextView) -> Bool)?
     var onWidthChange: (() -> Void)?
     var extraMenuItems: (() -> [NSMenuItem])?
+    /// A double-click on a character (its offset); true if it was taken
+    /// (a coded highlight), so it doesn't also select the word.
+    var onDoubleClick: ((Int) -> Bool)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let onDoubleClick, let offset = characterOffset(at: event), onDoubleClick(offset) {
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    /// The character under the pointer, if it is on one (not in the blank
+    /// space beside or after the text).
+    func characterOffset(at event: NSEvent) -> Int? {
+        guard let lm = layoutManager, let tc = textContainer else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        let glyph = lm.glyphIndex(for: inContainer, in: tc, fractionOfDistanceThroughGlyph: nil)
+        guard glyph < lm.numberOfGlyphs else { return nil }
+        let rect = lm.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: tc)
+        guard rect.insetBy(dx: -1, dy: -1).contains(inContainer) else { return nil }
+        let offset = lm.characterIndexForGlyph(at: glyph)
+        return offset < (string as NSString).length ? offset : nil
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = abs(newSize.width - frame.width) > 0.5
@@ -931,6 +974,7 @@ struct CodingTextView: NSViewRepresentable {
     var position: Int?
     var onSelection: ([TextSpan]) -> Void
     var onClick: (Int) -> Void
+    var onDoubleClick: (Int) -> Bool
     var onKey: (String, CodingNSTextView) -> Bool
     /// Stripes, speaker turns and protocol segments, placed.
     var onPlaced: ([PlacedMark], [PlacedMark], [PlacedMark]) -> Void
@@ -972,6 +1016,9 @@ struct CodingTextView: NSViewRepresentable {
         context.coordinator.parent = self
         tv.onKey = { [weak coordinator = context.coordinator] key, view in
             coordinator?.parent?.onKey(key, view) ?? false
+        }
+        tv.onDoubleClick = { [weak coordinator = context.coordinator] offset in
+            coordinator?.parent?.onDoubleClick(offset) ?? false
         }
         tv.onWidthChange = { [weak coordinator = context.coordinator, weak tv] in
             guard let coordinator, let tv else { return }
@@ -1175,7 +1222,8 @@ struct CodingTextView: NSViewRepresentable {
             var turns: [PlacedMark] = []
             for (i, t) in parent.decorations.turns.enumerated() {
                 let (y0, y1) = yRange(t.range)
-                turns.append(PlacedMark(id: "t\(i)", y: y0, height: y1 - y0, lane: 0, color: t.color, text: t.name, focused: false))
+                turns.append(PlacedMark(id: "t\(i)", y: y0, height: y1 - y0, lane: 0, color: t.color, text: t.name, focused: false,
+                                        person: t.person))
             }
             // Segments in lanes too (nested or overlapping segments are rare).
             var segmentEnds: [CGFloat] = []

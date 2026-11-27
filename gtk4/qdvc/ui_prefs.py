@@ -20,6 +20,7 @@ SECTIONS = [
     ("Inductive", [("openCodes", "Open Codes", "insert-text-symbolic"),
                    ("theorisingCodes", "Theorising Codes", "view-grid-symbolic")]),
     ("Reports", [("codingChart", "Inductive Coding Chart", "applications-science-symbolic"),
+                 ("interactionsChart", "Interactions Chart", "emoji-people-symbolic"),
                  ("attributeSheetReport", "Attribute Sheet Report", "x-office-spreadsheet-symbolic"),
                  ("protocolResponses", "Protocol Responses", "view-list-symbolic"),
                  ("protocolOutcomes", "Protocol Outcomes", "x-office-presentation-symbolic")]),
@@ -78,7 +79,11 @@ SHORTCUTS = [
     ("Edit", "Redo", "win.redo", ["<Control><Shift>z", "<Control>y"]),
     ("Application", "Preferences", "app.preferences", ["<Control>comma"]),
     ("Application", "Keyboard shortcuts", "app.shortcuts", ["<Control>question"]),
-    ("Application", "Close window", "win.close", ["<Control>w"]),
+    # Ctrl+W, as ⌘W on macOS: in a chart's own window, closes it (the chart
+    # goes back to the main window); in the main window, takes the item on
+    # show out of the Working Area, as if it were a tab bar; else nothing.
+    ("Application", "Close a chart's window, or remove the page on show from the Working Area", "win.close",
+     ["<Control>w"]),
     ("Application", "Quit", "app.quit", ["<Control>q"]),
 ] + [("Pages", label, f"win.page-{i}", [f"<Alt>{(i + 1) % 10}"])
      for i, label in enumerate(PAGE_SHORTCUTS)]

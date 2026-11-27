@@ -84,7 +84,7 @@ changes nothing unless the generator changed.
 | `TextEdits.swift` | edits that follow the full-text: `applyTextEdit` and `textEditImpact` (a text file corrected in place, every layer's selections adjusted), `TextNormaliser.data(for:like:)` (writing text back in the file's encoding and line endings), `FullTexts.write` (the one write), page rotations, merging selections next to each other (`mergeCandidates`, `mergeSelections`) |
 | `SHA256.swift` | fingerprints |
 | `RealNames.swift` | `CSV` reader and writer; `RealNames` (mapping files, templates) |
-| `Reports.swift` | `CodingChart` (columns, levels, links, crossing reduction), `AttributeSheetReport` (rows, CSV), `ProtocolResponses` (a protocol's summaries across files, CSV), `ProtocolOutcomes` (codes against a protocol's items and parts, CSV) |
+| `Reports.swift` | `CodingChart` (columns, levels, links, crossing reduction), `InteractionsChart` (researchers, files and interviewees linked by speaker assignments, in a `CodingChart`), `AttributeSheetReport` (rows, CSV), `ProtocolResponses` (a protocol's summaries across files, CSV), `ProtocolOutcomes` (codes against a protocol's items and parts, CSV) |
 
 `WorkingIDs` (in `Editing.swift`) numbers items alphabetically per kind;
 `ProjectIndex.workingID` holds them, `AppModel.wid(_:)` reads them.
@@ -101,6 +101,10 @@ Working Area, documents, interlocutors, response sheets, real names;
 layers), `AppModel+Deductive` (`CodingTag`, so the coding UI follows the
 layer's kind; a priori coding, protocol segments and their summaries,
 protocol and a priori code actions, the document's context menu),
+`AppModel+Charts` (`ChartKind`; flashing items in a chart from a file's
+page; the charts' own windows, found with `WindowReader`; which window has
+the focus, `KeyWindowRole`, and what ⌘W does there; opening a protocol in its
+editor),
 `AppModel+Edits` (editing text, turning PDF pages, merging selections;
 saving a text edit, `saveTextEdit`, is in `AppModel` itself, as it commits
 with its own undo, which writes the file back), `DeviceStore` (UserDefaults and security-scoped bookmarks),
@@ -108,7 +112,10 @@ with its own undo, which writes the file back), `DeviceStore` (UserDefaults and 
 `Items` (one-line items: `ItemLine`, `WorkingBadge`, `InspectorTitle`, item
 titles, symbols and colours), `ListPages` (the list pages, SwiftUI Tables),
 `ItemPages` (code, attribute sheet and person pages), `DeductivePages`
-(Protocols and A Priori Codes: tables, pages, inspectors), `CodingChart`,
+(Protocols and A Priori Codes: tables, pages (a protocol's for reading,
+`ProtocolReader`, or editing, `ProtocolEditor`), inspectors), `CodingChart`
+(both charts: `ChartPageHost` in the main window, `ChartWindowContent` in a
+chart's own window, `ChartPage`, `ChartCanvas`, `ChartNode`),
 `AttributeSheetReport`, `ProtocolResponses` and `ProtocolOutcomes` (the Reports
 pages), `CodingMarks` (what stripes and protocol segments show, shared by
 the text and PDF views),
@@ -165,6 +172,37 @@ read it found no model and the app trapped in
 
 Sidebar rows are kept to one line each, and the Working Area has no
 drag-to-reorder (Move Up and Move Down are in its context menu).
+
+### 2.0 Charts in their own windows, ⌘W and Lines
+
+- Each chart has a `Window` scene of its own (EmpiricsApp; not a
+  `WindowGroup`, which would offer new windows and tabs, and scene builders
+  have no `ForEach`, so they are written out). Open in New Window calls
+  `openWindow(id:)`; the window's `WindowReader` registers it with the model
+  (`poppedOut`, `chartWindows`) and reports when it closes, which puts the
+  chart back in the main window. The main window's `WindowReader` closes the
+  charts' windows with it, and `closeProject` closes them too. A chart in
+  its own window has its own selection (`ChartPage.inOwnWindow`), so the
+  main window's inspector doesn't follow it; opening an item from it brings
+  the main window forward.
+- Flashing (`AppModel.flash`, `ChartFlash`): a double-click on a coded
+  highlight (`CodingNSTextView.mouseDown`, `CodingPDFView.mouseDown`, only
+  when the click is on a character of a highlight with open codes, so
+  other double-clicks still select a word) or on a speaker's name
+  (`SpeakerLabel`) asks the chart to flash; the chart takes the request
+  (`consumeFlash`), lets in unlinked items if one is asked for, selects the
+  first, scrolls to it (through placed, not offset, anchors: a view moved
+  with `.offset` keeps its old frame, and `scrollTo` would go there) and
+  flashes them.
+- File › Close (⌘W) replaces the Close that `CommandGroup(replacing:
+  .saveItem)` removed: `closeCommand` acts on `keyWindow`, kept up to date
+  from `NSWindow.didBecomeKeyNotification`.
+- `rowLines` (UserDefaults `rowLines`, 1 to 4; the toolbar's `LinesMenu`)
+  sets the charts' item height (`ChartPage.nodeHeight(lines:)`) and, through
+  `.rowLines(_:)` (`RowLinesCell` in ListPages), the cells of the Files and
+  Codes tables; Protocol Responses and Outcomes set their rows' minimum
+  height from `RowLines.height`. A cell's own `.lineLimit(1)` would win over
+  one set outside it, so those cells take the number of lines instead.
 
 Long closure chains are slow to type-check: split sorts into statements
 (the compiler gave up on one chain in `CodingBar`).
@@ -307,7 +345,10 @@ Nothing may touch the network:
   renumber when an item is added.
 - The Inductive Coding Chart puts theorising codes by level, links files to open codes and
   codes to the theorising codes they are evidence for (also across columns),
-  leaves out unlinked items unless asked; the Attribute Sheet Report lists sheets
+  leaves out unlinked items unless asked; the Interactions Chart links
+  researchers to files and files to interviewees through speaker
+  assignments only (none for deleted people or files), and leaves out
+  unlinked people and files unless asked; the Attribute Sheet Report lists sheets
   and unanswered items, and its CSV quotes fields properly.
 - Editing a text file's text moves the selections after the edit, gives
   those overlapping it the new text (irrelevant ones stop at its edges and

@@ -1,8 +1,9 @@
 """The main window: the welcome page, the sidebar (five sections and the
 Working Area, with the coded-files progress at its foot), the page with its
-header bar (back and forward, the layer menu, a file's status, interlocutors,
-real names, the inspector), the inspector, toasts for notices, and every
-win.* action (ContentView.swift, EmpiricsApp.swift)."""
+header bar (back and forward, the Lines menu, the layer menu, a file's
+status, interlocutors, real names, the inspector), the inspector, toasts for
+notices, the charts' own windows, and every win.* action (ContentView.swift,
+EmpiricsApp.swift, AppModel+Charts.swift)."""
 
 from __future__ import annotations
 
@@ -34,6 +35,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._pending: set = set()
         self._sidebar_rows: dict = {}
         self._building_sidebar = False
+        #: Charts in a window of their own (chart page → ChartWindow).
+        self.chart_windows: dict = {}
 
         self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
@@ -148,6 +151,13 @@ class MainWindow(Adw.ApplicationWindow):
         self.header.pack_end(self.status_button)
         self.layer_button = Gtk.MenuButton(tooltip_text="The layer you are coding in")
         self.header.pack_end(self.layer_button)
+        lines_menu = Gio.Menu()
+        for n in range(1, 5):
+            lines_menu.append("1 Line" if n == 1 else f"{n} Lines", f"win.row-lines::{n}")
+        self.lines_button = Gtk.MenuButton(menu_model=lines_menu,
+                                           tooltip_text="How many lines tall the items in the charts and the rows of "
+                                                        "the files, codes and protocol report tables are")
+        self.header.pack_end(self.lines_button)
         self.header_extra = w.hbox(spacing=6)
         self.header.pack_end(self.header_extra)
 
@@ -243,6 +253,10 @@ class MainWindow(Adw.ApplicationWindow):
                         self.session.set_full_texts, folder=current)
 
     def _closing(self, *_a) -> bool:
+        # The charts' own windows close with the main window.
+        for cw in list(self.chart_windows.values()):
+            cw.destroy()
+        self.chart_windows = {}
         cfg = self.session.config
         if not self.is_maximized():
             cfg.set("window_width", self.get_width())
@@ -274,6 +288,23 @@ class MainWindow(Adw.ApplicationWindow):
             if self.page_view is not None and hasattr(self.page_view, "reveal"):
                 GLib.idle_add(lambda: (self.page_view.reveal(arg) if hasattr(self.page_view, "reveal") else None,
                                        False)[1])
+        elif kind == "popout":
+            chart, out = arg
+            if out:
+                self._open_chart_window(chart)
+            else:
+                cw = self.chart_windows.pop(chart, None)
+                if cw is not None:
+                    cw.destroy()
+        elif kind == "flash":
+            cw = self.chart_windows.get(arg.chart)
+            if cw is not None:
+                cw.present()
+                cw.page.take_flash()
+            elif self.page_view is not None and getattr(self.page_view, "chart", None) == arg.chart \
+                    and hasattr(self.page_view, "take_flash"):
+                self.page_view.take_flash()
+            # Otherwise the chart's page is about to be built, and takes it then.
         elif kind == "clear_text_selection":
             if self.page_view is not None and hasattr(self.page_view, "clear_text_selection"):
                 self.page_view.clear_text_selection()
@@ -296,6 +327,8 @@ class MainWindow(Adw.ApplicationWindow):
             self._rebuild_page()
         if kinds & {"changed", "page", "documents", "prefs"}:
             self._refresh_all()
+            for cw in self.chart_windows.values():
+                cw.refresh()
         elif kinds & {"selection", "palette"}:
             if self.page_view is not None:
                 self.page_view.refresh()
@@ -350,8 +383,10 @@ class MainWindow(Adw.ApplicationWindow):
             view = gtk4_pages.LayersPage(self)
         elif page == "settings":
             view = gtk4_pages.SettingsPage(self)
-        elif page == "codingChart":
-            view = gtk4_reports.CodingChartPage(self)
+        elif page in s.popped_out:
+            view = gtk4_reports.ChartPlaceholder(self, page)
+        elif page in ("codingChart", "interactionsChart"):
+            view = gtk4_reports.ChartPage(self, page)
         elif page == "attributeSheetReport":
             view = gtk4_reports.AttributeSheetReportPage(self)
         elif page == "protocolResponses":
@@ -370,6 +405,33 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             # Do not land in the first field of an item page, where typing would replace the title.
             GLib.idle_add(lambda: (self.set_focus(None) if self.page_view is view else None, False)[1])
+
+    # Charts in windows of their own, and Ctrl+W ------------------------------------------------
+
+    def _open_chart_window(self, chart: str) -> None:
+        from .gtk4_reports import ChartWindow
+        cw = self.chart_windows.get(chart)
+        if cw is None:
+            cw = ChartWindow(self, chart)
+            self.chart_windows[chart] = cw
+        cw.present()
+
+    def present_chart_window(self, chart: str) -> None:
+        cw = self.chart_windows.get(chart)
+        if cw is not None:
+            cw.present()
+
+    def chart_window_closed(self, chart: str) -> None:
+        """A chart's own window is closing (its close button, or Ctrl+W): the
+        chart goes back to the main window."""
+        self.chart_windows.pop(chart, None)
+        self.session.pop_in(chart)
+
+    def close_command(self) -> None:
+        """Ctrl+W in the main window: the item on show leaves the Working Area
+        (as a tab would); anywhere else, nothing. (A chart's own window has a
+        close action of its own, which Ctrl+W reaches there.)"""
+        self.session.close_working_area_tab()
 
     def refocus_document(self) -> None:
         if self.page_view is not None and hasattr(self.page_view, "focus"):
@@ -521,6 +583,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.content_page.set_title(title or U.APP_NAME)
         self.back_button.set_sensitive(s.can_go_back)
         self.fwd_button.set_sensitive(s.can_go_forward)
+        n = s.row_lines
+        self.lines_button.set_label("1 Line" if n == 1 else f"{n} Lines")
+        lines_action = self._actions.get("row-lines")
+        if lines_action is not None:
+            lines_action.set_state(GLib.Variant("s", str(n)))
         # Layer menu.
         layer = s.active_layer
         self.layer_button.set_label(f"{layer.name} ({layer.kind.label.lower()})" if layer else "Layer")
@@ -659,13 +726,19 @@ class MainWindow(Adw.ApplicationWindow):
             "margins-medium": lambda: s.set_pref("margins", "medium"),
             "margins-wide": lambda: s.set_pref("margins", "wide"),
             "inspector": lambda: self.inspector_toggle.set_active(not self.inspector_toggle.get_active()),
-            "welcome": self.close_project, "undo": s.undo, "redo": s.redo, "close": self.close,
+            "welcome": self.close_project, "undo": s.undo, "redo": s.redo, "close": self.close_command,
         }
         for name, fn in simple.items():
             self._actions[name] = act(name, fn)
         for i, page in enumerate(U.PAGE_SHORTCUTS):
             self._actions[f"page-{i}"] = act(f"page-{i}", lambda p=page: s.set_page(p))
         act("menu-run", lambda name: self._menu_actions.get(name, lambda: None)(), param=True)
+        # The Lines menu: radio items, 1 to 4.
+        lines = Gio.SimpleAction.new_stateful("row-lines", GLib.VariantType.new("s"),
+                                              GLib.Variant("s", str(s.row_lines)))
+        lines.connect("activate", lambda a, v: (a.set_state(v), s.set_row_lines(int(v.get_string()))))
+        self.add_action(lines)
+        self._actions["row-lines"] = lines
         act("active-layer", s.set_active_layer, param=True)
         act("layer-visible", lambda k: s.set_layer_visible(k, not s.is_layer_visible(k)), param=True)
         act("set-status", lambda v: s.set_status(CodingStatus(v), s.open_file_key) if s.open_file_key else None,

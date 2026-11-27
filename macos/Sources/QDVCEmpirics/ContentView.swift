@@ -24,6 +24,8 @@ struct ContentView: View {
         }
         .navigationTitle(model.isOpen ? model.project.settings.title : "QDVC Empirics")
         .navigationSubtitle(subtitle)
+        // The main window, for ⌘W and to close the charts' windows with it.
+        .background(WindowReader(model: model, role: .main))
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, new in model.undoManager = new }
         .onChange(of: model.sidebar) { old, _ in model.sidebarChanged(from: old) }
@@ -59,6 +61,7 @@ struct ContentView: View {
         case .theorisingCodes: return "Theorising Codes"
         case .layers: return "Layers"
         case .codingChart: return "Inductive Coding Chart"
+        case .interactionsChart: return "Interactions Chart"
         case .attributeSheetReport: return "Attribute Sheet Report"
         case .protocolResponses: return "Protocol Responses"
         case .protocolOutcomes: return "Protocol Outcomes"
@@ -124,7 +127,8 @@ struct DetailView: View {
         case .openCodes: CodesTable(kind: .open).id("open")
         case .theorisingCodes: CodesTable(kind: .theorising).id("theorising")
         case .layers: LayersPage()
-        case .codingChart: CodingChartPage()
+        case .codingChart: ChartPageHost(kind: .coding)
+        case .interactionsChart: ChartPageHost(kind: .interactions)
         case .attributeSheetReport: AttributeSheetReportPage()
         case .protocolResponses: ProtocolResponsesPage()
         case .protocolOutcomes: ProtocolOutcomesPage()
@@ -149,6 +153,7 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            LinesMenu(model: model)
             LayerMenu(model: model)
             if model.hasRealNameFiles {
                 Toggle(isOn: Binding(get: { model.showRealNames }, set: { model.showRealNames = $0 })) {
@@ -186,6 +191,30 @@ struct MainToolbar: ToolbarContent {
             }
             .help("Show or hide the inspector (⌥⌘I)")
         }
+    }
+}
+
+/// The toolbar's Lines menu: how many lines tall the charts' items and the
+/// rows of the Empirical Files, Open Codes, Theorising Codes, Protocol
+/// Responses and Protocol Outcomes tables are (1 to 4; this Mac). Takes the
+/// model directly, as toolbar items must.
+struct LinesMenu: View {
+    let model: AppModel
+
+    var body: some View {
+        Menu {
+            Picker("Lines", selection: Binding(get: { model.rowLines }, set: { model.setRowLines($0) })) {
+                ForEach(1...4, id: \.self) { n in
+                    Text(n == 1 ? "1 Line" : "\(n) Lines").tag(n)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Label(model.rowLines == 1 ? "1 Line" : "\(model.rowLines) Lines", systemImage: "text.alignleft")
+                .labelStyle(.titleAndIcon)
+        }
+        .help("How many lines tall the items in the charts and the rows of the files, codes and protocol report tables are")
     }
 }
 
@@ -323,8 +352,10 @@ struct Sidebar: View {
                     .tag(SidebarItem.theorisingCodes)
             }
             Section("Reports") {
-                Label("Inductive Coding Chart", systemImage: "point.3.connected.trianglepath.dotted")
+                Label("Inductive Coding Chart", systemImage: ChartKind.coding.symbol)
                     .tag(SidebarItem.codingChart)
+                Label("Interactions Chart", systemImage: ChartKind.interactions.symbol)
+                    .tag(SidebarItem.interactionsChart)
                 Label("Attribute Sheet Report", systemImage: "tablecells")
                     .tag(SidebarItem.attributeSheetReport)
                 Label("Protocol Responses", systemImage: "list.bullet.rectangle.portrait")

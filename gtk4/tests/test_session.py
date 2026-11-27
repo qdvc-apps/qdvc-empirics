@@ -156,6 +156,123 @@ class SessionTests(Base):
         self.assertTrue(self.s.project.settings.title.endswith("(edited elsewhere)"))
 
 
+class ChartAndTabTests(Base):
+    def coded_selection(self):
+        """A selection of the active (inductive) layer with open codes, in a text file."""
+        s = self.s
+        layer = next(l for l in s.project.layers if l.key == s.active_layer_key)
+        for f, lst in layer.selections.items():
+            if s.project.files[f].kind is not FileKind.PDF:
+                for x in lst:
+                    if s.index.codes_for_selection.get(x.key) and not x.irrelevant:
+                        return f, x
+        self.fail("the sample has no coded selection")
+
+    def setUp(self):
+        super().setUp()
+        self.s.set_active_layer(self.s.project.inductive_layers[0].key)
+
+    def test_interactions_chart_is_a_page(self):
+        self.s.set_page("interactionsChart")
+        self.assertEqual(self.s.page, "interactionsChart")
+
+    def test_double_click_on_highlight_flashes_its_open_codes(self):
+        s = self.s
+        f, x = self.coded_selection()
+        span = x.spans[0]
+        self.assertTrue(s.flash_open_codes_at(f, span.page, span.start))
+        self.assertEqual(s.page, "codingChart")
+        flash = s.take_flash("codingChart")
+        self.assertIsNotNone(flash)
+        self.assertEqual(set(flash.keys), set(s.index.codes_for_selection[x.key]))
+        self.assertIsNone(s.take_flash("codingChart"))   # taken once
+        self.assertTrue(any(k == "flash" for k, _ in self.events))
+
+    def test_double_click_elsewhere_does_nothing(self):
+        s = self.s
+        f, _ = self.coded_selection()
+        page = s.page
+        layer = s.active_layer
+        covered = {(sp.start, sp.end) for x in layer.selections.get(f, []) for sp in x.spans}
+        free = next(o for o in range(0, 100000) if not any(a <= o < b for a, b in covered))
+        self.assertEqual(s.open_codes_at(f, None, free), [])
+        self.assertFalse(s.flash_open_codes_at(f, None, free))
+        self.assertEqual(s.page, page)
+        # No open codes on a deductive layer.
+        s.set_active_layer(s.project.deductive_layers[0].key)
+        self.assertEqual(s.open_codes_at(f, None, 0), [])
+
+    def test_double_click_on_speaker_flashes_the_person(self):
+        s = self.s
+        self.assertTrue(s.flash_person("r-a11ce000"))
+        self.assertEqual(s.page, "interactionsChart")
+        self.assertEqual(s.take_flash("interactionsChart").keys, ["r-a11ce000"])
+        self.assertFalse(s.flash_person("r-0000dead"))
+        self.assertFalse(s.flash_person(None))
+
+    def test_popped_out_chart_takes_the_flash_without_changing_page(self):
+        s = self.s
+        s.pop_out("interactionsChart")
+        self.assertIn("interactionsChart", s.popped_out)
+        self.assertIn(("popout", ("interactionsChart", True)), self.events)
+        s.set_page("files")
+        s.flash_person("i-05a17400")
+        self.assertEqual(s.page, "files")
+        self.assertEqual(s.take_flash("interactionsChart").keys, ["i-05a17400"])
+        s.pop_in("interactionsChart")
+        self.assertNotIn("interactionsChart", s.popped_out)
+        s.pop_out("codingChart")
+        self.events.clear()
+        s.close()
+        self.assertIn(("popout", ("codingChart", False)), self.events)
+        self.assertEqual(s.popped_out, set())
+
+    def test_close_tab_moves_along_the_working_area(self):
+        s = self.s
+        files = [f.key for f in s.project.sorted_files[:3]]
+        s.clear_working_area()
+        for k in files:
+            s.show("file:" + k)
+        s.show("file:" + files[1])
+        self.assertEqual(s.working_area_tab, "file:" + files[1])
+        self.assertTrue(s.close_working_area_tab())
+        self.assertEqual(s.working_area, ["file:" + files[0], "file:" + files[2]])
+        self.assertEqual(s.page, "file:" + files[2])          # the one after it
+        self.assertTrue(s.close_working_area_tab())
+        self.assertEqual(s.page, "file:" + files[0])          # at the end: the one before
+        self.assertTrue(s.close_working_area_tab())
+        self.assertEqual(s.page, "files")                      # none left: the list page
+        self.assertEqual(s.working_area, [])
+        self.assertFalse(s.close_working_area_tab())           # on a list page: nothing
+        self.assertEqual(s.page, "files")
+        self.assertEqual(self.config.pstrings(s.pkey, "working_area"), [])
+
+    def test_row_lines_are_clamped_and_remembered(self):
+        s = self.s
+        self.assertEqual(s.row_lines, 1)
+        s.set_row_lines(3)
+        self.assertEqual(s.row_lines, 3)
+        self.assertEqual(Config(self.tmp / "config.yml").get("row_lines"), 3)
+        s.set_row_lines(9)
+        self.assertEqual(s.row_lines, 4)
+        s.set_row_lines(0)
+        self.assertEqual(s.row_lines, 1)
+
+    def test_protocol_pages_open_for_reading_unless_editing_was_asked_for(self):
+        s = self.s
+        pr = next(iter(s.project.protocols))
+        s.show("protocol:" + pr)
+        self.assertFalse(s.take_protocol_edit(pr))
+        s.edit_protocol_items(pr)
+        self.assertEqual(s.page, "protocol:" + pr)
+        self.assertTrue(s.take_protocol_edit(pr))
+        self.assertFalse(s.take_protocol_edit(pr))
+        s.new_protocol()
+        new = s.page.split(":", 1)[1]
+        self.assertNotEqual(new, pr)
+        self.assertTrue(s.take_protocol_edit(new))
+
+
 class PDFRefindTests(Base):
     def test_pdf_selection_found_again_in_memory_only(self):
         pdf = next(f for f in self.s.project.files.values() if f.kind is FileKind.PDF)

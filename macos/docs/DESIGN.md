@@ -40,10 +40,13 @@ inspector, so it picks up Liquid Glass on macOS 26 without custom chrome.
   smart mailboxes: *Project* (Empirical Files, Researchers, Layers, Project
   Settings), *Deductive* (Protocols, Interviewees, Attribute Sheets, A Priori
   Codes), *Inductive* (Open Codes, Theorising Codes), *Reports* (Inductive Coding Chart,
-  Attribute Sheet Report, Protocol Responses; the Codebook, Coverage Report,
+  Interactions Chart, Attribute Sheet Report, Protocol Responses, Protocol
+  Outcomes; the Codebook, Coverage Report,
   Overlap Matrix and Framework Matrix to come), and the *Working Area*: the items being worked on, like open documents, one line each
   (neutral icon, title, working-identifier badge; colour only in the badge). Double-clicking a row in any table opens its page and puts it
-  there; it is kept on this Mac (reorder from the context menu). Moving to the
+  there; it is kept on this Mac (reorder from the context menu). It behaves as
+  a tab bar for ⌘W, which takes the page on show out of it and shows its
+  neighbour. Moving to the
   next file (⌥⌘], ⌥⌘N) swaps the file in its place, so a session of coding
   file after file doesn't fill the Working Area. A progress bar of coded
   files sits at the bottom.
@@ -104,7 +107,12 @@ inspector, so it picks up Liquid Glass on macOS 26 without custom chrome.
 - **Reports.** Protocol Outcomes (`ProtocolOutcomes`: codes of one kind
   against the parts of a protocol's items, counting instances by where
   they lie in the text). The Inductive Coding Chart (`CodingChart` in the core: columns by
-  level, M:N links, barycentre ordering to reduce crossings), the Attribute Sheet
+  level, M:N links, barycentre ordering to reduce crossings) and the
+  Interactions Chart (`InteractionsChart`: researchers, files, interviewees,
+  linked by speaker assignments, in the same shape so it is drawn and
+  ordered the same way; double-click a highlight or a speaker's name in a
+  file to flash the codes or the person there), either of which can have a
+  window of its own, the Attribute Sheet
   Report (`AttributeSheetReport`: rows per response sheet, CSV with pseudonyms)
   and Protocol Responses (`ProtocolResponses`: a protocol's items across the
   files following it in a deductive layer, each cell the item's summary for

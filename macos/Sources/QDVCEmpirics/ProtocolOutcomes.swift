@@ -224,19 +224,24 @@ struct ProtocolOutcomesTable: View {
 
     func rowView(_ row: ProtocolOutcomes.Row, index: Int, peak: Int) -> some View {
         let selected = model.tableSelection == row.code
+        // As many lines tall as the toolbar's Lines (with the cells' padding).
+        let height = RowLines.height(model.rowLines) + 12
         return HStack(alignment: .center, spacing: 0) {
-            ItemLine(model: model, key: row.code, iconWidth: 16)
+            ItemLine(model: model, key: row.code, iconWidth: 16, lines: model.rowLines)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(width: Self.codeWidth, alignment: .leading)
+                .frame(minHeight: height)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.showTag(row.code) }
             ForEach(report.columns, id: \.self) { column in
                 OutcomeCell(model: model, instances: row.cells[column] ?? [], peak: peak,
-                            title: "\(model.itemTitle(row.code)) · \(model.protocolItemTitle(column.item)) · \(column.part.label)")
+                            title: "\(model.itemTitle(row.code)) · \(model.protocolItemTitle(column.item)) · \(column.part.label)",
+                            minHeight: height)
                     .frame(width: Self.countWidth)
             }
-            OutcomeCell(model: model, instances: row.elsewhere, peak: peak, title: "\(model.itemTitle(row.code)) · Elsewhere")
+            OutcomeCell(model: model, instances: row.elsewhere, peak: peak, title: "\(model.itemTitle(row.code)) · Elsewhere",
+                        minHeight: height)
                 .frame(width: Self.countWidth)
             Text("\(row.instances.count)")
                 .monospacedDigit()
@@ -259,6 +264,8 @@ struct OutcomeCell: View {
     var instances: [String]
     var peak: Int
     var title: String
+    /// The row's height, so the shading fills it.
+    var minHeight: CGFloat = 0
     @State private var showing = false
 
     var body: some View {
@@ -268,7 +275,7 @@ struct OutcomeCell: View {
             .foregroundStyle(n == 0 ? Color.secondary.opacity(0.6) : Color.primary)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .trailing)
             .background(Color(nsColor: .protocolSegment).opacity(n == 0 ? 0 : 0.08 + 0.37 * Double(n) / Double(max(1, peak))))
             .contentShape(Rectangle())
             .onTapGesture { if n > 0 { showing = true } }

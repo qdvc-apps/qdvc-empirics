@@ -23,6 +23,7 @@ enum SidebarItem: Hashable {
     case theorisingCodes
     // Reports
     case codingChart
+    case interactionsChart
     case attributeSheetReport
     case protocolResponses
     case protocolOutcomes
@@ -58,6 +59,7 @@ enum SidebarItem: Hashable {
         case .openCodes: return "openCodes"
         case .theorisingCodes: return "theorisingCodes"
         case .codingChart: return "codingChart"
+        case .interactionsChart: return "interactionsChart"
         case .attributeSheetReport: return "attributeSheetReport"
         case .protocolResponses: return "protocolResponses"
         case .protocolOutcomes: return "protocolOutcomes"
@@ -85,6 +87,7 @@ enum SidebarItem: Hashable {
         case ("openCodes", _): self = .openCodes
         case ("theorisingCodes", _): self = .theorisingCodes
         case ("codingChart", _): self = .codingChart
+        case ("interactionsChart", _): self = .interactionsChart
         case ("attributeSheetReport", _): self = .attributeSheetReport
         case ("protocolResponses", _): self = .protocolResponses
         case ("protocolOutcomes", _): self = .protocolOutcomes
@@ -316,6 +319,21 @@ final class AppModel {
     /// Bumped whenever a document is (re)loaded.
     private(set) var documentsRevision = 0
 
+    // MARK: Charts, windows and ⌘W (AppModel+Charts.swift)
+
+    /// Charts shown in a window of their own, and so not in the main window.
+    var poppedOut: Set<ChartKind> = []
+    /// A request for a chart to scroll to and flash some of its items.
+    var chartFlash: ChartFlash?
+    /// The window with the keyboard focus, for what ⌘W does.
+    var keyWindow: KeyWindowRole = .other
+    /// A protocol whose page should open in its editor rather than for
+    /// reading (asked for with Edit Items…, or a protocol just made).
+    var protocolToEdit: String?
+    @ObservationIgnored weak var mainWindow: NSWindow?
+    @ObservationIgnored var chartWindows: [ChartKind: NSWindow] = [:]
+    @ObservationIgnored var flashCounter = 0
+
     // MARK: Reading preferences (this Mac)
 
     var readingSize: Double = UserDefaults.standard.object(forKey: "readingSize") as? Double ?? 15 {
@@ -351,6 +369,19 @@ final class AppModel {
     /// Show real names (from the mapping files) instead of pseudonyms. Off
     /// at every launch, so a shared screen never shows them by surprise.
     var showRealNames = false
+    /// How many lines of text the charts' items and the rows of some tables
+    /// are tall (1 to 4; the toolbar's Lines menu).
+    private(set) var rowLines: Int = AppModel.storedRowLines
+
+    func setRowLines(_ n: Int) {
+        rowLines = min(4, max(1, n))
+        UserDefaults.standard.set(rowLines, forKey: "rowLines")
+    }
+
+    nonisolated private static var storedRowLines: Int {
+        let n = UserDefaults.standard.integer(forKey: "rowLines")
+        return n == 0 ? 1 : min(4, max(1, n))
+    }
 
     // MARK: Internals
 
@@ -497,6 +528,9 @@ final class AppModel {
     func closeProject() {
         flushSaves()
         savePositions()
+        closeChartWindows()
+        chartFlash = nil
+        protocolToEdit = nil
         workspaceURL = nil
         project = Project.new(title: "")
         index = ProjectIndex()
@@ -913,6 +947,24 @@ final class AppModel {
         workingArea.removeAll { $0 == item }
         saveWorkingArea()
         if sidebar == item { sidebar = listPage(for: item) }
+    }
+
+    /// The item page on show, if it is in the Working Area: what ⌘W takes
+    /// out of it.
+    var workingAreaTab: SidebarItem? {
+        guard let item = sidebar, item.key != nil, workingArea.contains(item) else { return nil }
+        return item
+    }
+
+    /// ⌘W in the main window: the Working Area as a tab bar. The item on
+    /// show leaves it, and the one after it (or, at the end, before it)
+    /// shows instead; with none left, the item's list page.
+    func closeWorkingAreaTab() {
+        guard let item = workingAreaTab, let i = workingArea.firstIndex(of: item) else { return }
+        workingArea.remove(at: i)
+        saveWorkingArea()
+        let next = workingArea.indices.contains(i) ? workingArea[i] : workingArea.last
+        sidebar = next ?? listPage(for: item)
     }
 
     func clearWorkingArea(except keep: SidebarItem? = nil) {

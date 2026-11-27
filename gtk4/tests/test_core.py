@@ -28,7 +28,8 @@ from qdvc.records import (  # noqa: E402
     Researcher, ResponseID, ResponseSheet, RuleError, SheetCompleteness, SpeakerAssignment, SpeakerMap, TextSpan,
 )
 from qdvc.reports import (  # noqa: E402
-    AttributeSheetReport, CodingChart, OutcomeCoding, ProtocolOutcomes, ProtocolResponses, ResponseCell,
+    AttributeSheetReport, CodingChart, InteractionsChart, OutcomeCoding, ProtocolOutcomes, ProtocolResponses,
+    ResponseCell,
 )
 from qdvc.textedits import quote  # noqa: E402
 
@@ -559,6 +560,39 @@ class ReportTests(unittest.TestCase):
         everything = CodingChart.make(p, l, include_unlinked=True)
         self.assertIn(lonely, everything.columns[1])
         self.assertEqual(len(everything.columns[0]), 3)
+
+    def test_interactions_chart(self):
+        p = Project.new("Interactions")
+        f1 = p.add_file("a.txt", FileKind.TEXT, title="Interview A")
+        f2 = p.add_file("b.txt", FileKind.TEXT, title="Interview B")
+        quiet = p.add_file("c.txt", FileKind.TEXT, title="Field notes")
+        p.researchers = [Researcher("r-00000001", "Alice", "Bob"), Researcher("r-00000002", "Zoe", "Ash")]
+        p.interviewees = [Interviewee("i-00000001", "John", "Smith"), Interviewee("i-00000002", "Priya", "Natarajan"),
+                          Interviewee("i-00000003", "Nobody", "Yet")]
+        p.speaker_maps[f1] = SpeakerMap(f1, [SpeakerAssignment("AB", "r-00000001"),
+                                             SpeakerAssignment("JS", "i-00000001")])
+        p.speaker_maps[f2] = SpeakerMap(f2, [SpeakerAssignment("AB", "r-00000001"),
+                                             SpeakerAssignment("PN", "i-00000002"),
+                                             SpeakerAssignment("JS", "i-00000001"),
+                                             SpeakerAssignment("Gone", "i-0000dead")])
+        # A map for a file no longer in the project links nobody.
+        p.speaker_maps["f-0000dead"] = SpeakerMap("f-0000dead", [SpeakerAssignment("ZA", "r-00000002")])
+        chart = InteractionsChart.make(p)
+        self.assertEqual(len(chart.columns), 3)
+        self.assertEqual(chart.columns[0], ["r-00000001"])
+        self.assertEqual(set(chart.columns[1]), {f1, f2})
+        self.assertEqual(set(chart.columns[2]), {"i-00000001", "i-00000002"})
+        self.assertEqual(len(chart.edges), 5)
+        self.assertIn(("r-00000001", f2), chart.edges)
+        self.assertIn((f2, "i-00000002"), chart.edges)
+        self.assertEqual(chart.unlinked, 3)
+        self.assertEqual(chart.connected("i-00000002"), {"i-00000002", f2, "r-00000001"})
+        self.assertEqual(chart.connected(f1), {f1, "r-00000001", "i-00000001"})
+        everything = InteractionsChart.make(p, include_unlinked=True)
+        self.assertEqual(len(everything.columns[0]), 2)
+        self.assertIn(quiet, everything.columns[1])
+        self.assertEqual(len(everything.columns[2]), 3)
+        self.assertEqual(everything.unlinked, 0)
 
     def test_attribute_sheet_report_and_csv(self):
         p = Project.new("Report")

@@ -76,12 +76,29 @@ struct InspectorView: View {
                 nothing("Select someone to see their card.")
             }
         case .codingChart:
-            if let key = model.tableSelection, model.project.files[key] != nil {
+            if model.poppedOut.contains(.coding) {
+                nothing("The Inductive Coding Chart is in its own window.")
+            } else if let key = model.tableSelection, model.project.files[key] != nil {
                 InspectorScroll { FileInspector(fileKey: key) }
             } else if let key = model.tableSelection, model.project.code(key) != nil {
                 InspectorScroll { codeEditor(key) }
             } else {
                 nothing("Click a file, open code or theorising code in the chart to see it here.")
+            }
+        case .interactionsChart:
+            if model.poppedOut.contains(.interactions) {
+                nothing("The Interactions Chart is in its own window.")
+            } else if let key = model.tableSelection, model.project.files[key] != nil {
+                InspectorScroll { FileInspector(fileKey: key) }
+            } else if let key = model.tableSelection, model.keyExists(key) {
+                InspectorScroll {
+                    VStack(alignment: .leading, spacing: 16) {
+                        PersonForm(key: key, compact: true)
+                        PersonRelated(key: key)
+                    }
+                }
+            } else {
+                nothing("Click a researcher, empirical file or interviewee in the chart to see it here.")
             }
         case .attributeSheetReport:
             if let key = model.tableSelection, model.project.files[key] != nil {

@@ -157,6 +157,7 @@ class TextDocView:
         self._stripe_hits: list = []
         self._bubble_hits: list = []
         self._segment_hits: list = []
+        self._speaker_hits: list = []
 
         self.view = Gtk.TextView(editable=False, cursor_visible=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
                                  top_margin=24, bottom_margin=120, left_margin=8, right_margin=8, hexpand=True)
@@ -183,6 +184,12 @@ class TextDocView:
         click = Gtk.GestureClick(button=1)
         click.connect("released", self._clicked)
         self.view.add_controller(click)
+        # Double-click on a coded highlight: the Inductive Coding Chart, its
+        # open codes flashing. Caught first, so it doesn't also select a word.
+        double = Gtk.GestureClick(button=1)
+        double.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        double.connect("pressed", self._double_clicked)
+        self.view.add_controller(double)
         menu_click = Gtk.GestureClick(button=3)
         menu_click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         menu_click.connect("pressed", self._context_menu)
@@ -359,6 +366,19 @@ class TextDocView:
         if ok:
             self.s.document_clicked(self.file, None, self._u(it))
 
+    def _double_clicked(self, gesture, n, x, y) -> None:
+        if n != 2:
+            return
+        bx, by = self.view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+        ok, it = self.view.get_iter_at_location(bx, by)
+        if not ok:
+            return
+        rect = self.view.get_iter_location(it)
+        if not (rect.x - 1 <= bx <= rect.x + max(rect.width, 2) + 1 and rect.y <= by <= rect.y + rect.height):
+            return   # beside or after the text, not on a character
+        if self.s.flash_open_codes_at(self.file, None, self._u(it)):
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
     def select_unit(self, kind: str) -> None:
         caret = self._u(self.buffer.get_iter_at_mark(self.buffer.get_insert()))
         if kind == "t":
@@ -441,6 +461,7 @@ class TextDocView:
         s = self.s
         self._segment_hits = []
         self._bubble_hits = []
+        self._speaker_hits = []
         layer = s.active_layer
         fg = _fg()
         # Protocol segments: the active deductive layer's, or (on an
@@ -538,6 +559,10 @@ class TextDocView:
                 layout.set_ellipsize(Pango.EllipsizeMode.END)
                 PangoCairo.show_layout(cr, layout)
                 cr.restore()
+                # Double-click the name: the person in the Interactions Chart.
+                person = s.person_for_speaker(t.label, self.file)
+                if person:
+                    self._speaker_hits.append((x0 - 6 - lh, mid - lw / 2 - 2, x0 + 3, mid + lw / 2 + 2, person))
 
     def _draw_right(self, area, cr, width, height) -> None:
         s = self.s
@@ -603,6 +628,11 @@ class TextDocView:
             next_y = y
 
     def _left_click(self, gesture, n, x, y) -> None:
+        if n == 2:
+            for x0, y0, x1, y1, person in self._speaker_hits:
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    self.s.flash_person(person)
+                    return
         for x0, y0, x1, y1, item, layer, summary in self._bubble_hits:
             if x0 <= x <= x1 and y0 <= y <= y1:
                 self.win.edit_protocol_summary(layer, self.file, item)
@@ -654,6 +684,9 @@ class PdfPageArea(Gtk.DrawingArea):
         menu = Gtk.GestureClick(button=3)
         menu.connect("pressed", self._menu)
         self.add_controller(menu)
+        double = Gtk.GestureClick(button=1)
+        double.connect("pressed", self._double_click)
+        self.add_controller(double)
         self._start = None
 
     # Geometry: page space (Poppler's, points) to widget space.
@@ -744,7 +777,9 @@ class PdfPageArea(Gtk.DrawingArea):
                 cr.rectangle(rx, ry, rw, rh)
             cr.fill()
 
-    def _char_at(self, wx, wy) -> int:
+    def _char_at(self, wx, wy, exact: bool = False) -> int:
+        """The character nearest a point; with ``exact``, -1 unless the point
+        is on (or within a point or two of) a character."""
         x, y = self._to_page(wx, wy)
         rects = self.v.rects(self.index)
         best, best_d = 0, 1e18
@@ -756,6 +791,8 @@ class PdfPageArea(Gtk.DrawingArea):
                 best, best_d = i, d
                 if d == 0:
                     break
+        if exact and best_d > 2:
+            return -1
         return best
 
     def _begin(self, g, x, y) -> None:
@@ -788,6 +825,17 @@ class PdfPageArea(Gtk.DrawingArea):
         sel = self.v.selection
         if sel is not None:
             self.v.s.document_selection_changed(self.v.file, [TextSpan(sel[0], sel[1], sel[2] - sel[1])])
+
+    def _double_click(self, g, n, x, y) -> None:
+        """Double-click on a coded highlight: the Inductive Coding Chart, its
+        open codes flashing."""
+        if n != 2:
+            return
+        i = self._char_at(x, y, exact=True)
+        if i < 0:
+            return
+        t = self.v.u(self.index)
+        self.v.s.flash_open_codes_at(self.v.file, self.index, t.to_u16(i))
 
     def _menu(self, g, n, x, y) -> None:
         menu = self.v.win.document_menu(self.index)

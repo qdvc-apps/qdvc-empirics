@@ -80,7 +80,7 @@ Pure core (`qdvc/`), with the macOS file each was ported from:
 | `encoding.py`, `workspace.py` | each workspace file; loading with repairs, saving by part, the signature for outside changes, atomic writes | `Encoding.swift`, `Workspace.swift` |
 | `fulltexts.py` | the full-texts folder, normalisation, fingerprints, finding selections again | `FullTexts.swift`, `TextEdits.swift` |
 | `interlocutors.py`, `progress.py`, `realnames.py` | speaker turns; time indicators and coding progress; real-name mapping files | `Interlocutors.swift`, `Progress.swift`, `RealNames.swift` |
-| `reports.py` | the data behind the four reports | `Reports.swift` |
+| `reports.py` | the data behind the five reports | `Reports.swift` |
 | `textfold.py`, `u16.py` | Foundation's whitespace, trimming and natural sort; UTF-16 offsets | — |
 | `session.py` | all state and operations behind the window, undo and redo, debounced saves | `AppModel*.swift` |
 | `config.py`, `ui_prefs.py` | what this computer remembers; pages, icons, `SHORTCUTS`, colours | `DeviceStore.swift`, `Style.swift` |
@@ -90,13 +90,13 @@ Front-end (`qdvc/gtk4/`):
 | Module | Responsibility |
 | --- | --- |
 | `gtk4_app.py` | `Adw.Application`: accelerators from `ui_prefs.SHORTCUTS`, CSS, icon, app actions, About |
-| `gtk4_window.py` | the main window: welcome, sidebar and Working Area, header bar, page routing, inspector, every `win.*` action, workflows with dialogs |
+| `gtk4_window.py` | the main window: welcome, sidebar and Working Area, header bar (with the Lines menu), page routing, inspector, the charts' own windows, every `win.*` action (Ctrl+W: `close_command`), workflows with dialogs |
 | `gtk4_document.py` | a file's page: `TextDocView`, `PdfDocView` (with `PdfPageArea`, `PdfMargin`), the code and protocol palettes, `ProgressStrip`, `CodingBar` |
 | `gtk4_lists.py` | the list pages (`Gtk.ColumnView`) with question columns |
 | `gtk4_inspector.py` | the inspector for every page |
 | `gtk4_items.py` | the pages of single items |
 | `gtk4_pages.py` | Layers and Project Settings |
-| `gtk4_reports.py` | the four reports |
+| `gtk4_reports.py` | the five reports: `ChartPage` (both charts, drawn by `ChartArea`), `ChartWindow` (a chart in a window of its own, with its own `win.close`), `ChartPlaceholder`, and the three tables |
 | `gtk4_dialogs.py` | sheets, Preferences, Keyboard Shortcuts |
 | `gtk4_widgets.py` | CSS, small widgets, file and alert dialogs, the GLib scheduler, the Poppler loader |
 
@@ -114,10 +114,41 @@ writes the file back.
 The window never changes the project itself: it calls the session and
 listens. Listeners get `(event, arg)` with event one of `changed`, `page`,
 `documents`, `notice`, `error`, `reveal`, `sheet`, `selection`, `palette`,
-`prefs`, `edited`, `clear_text_selection`; the window coalesces them into
-one idle refresh of the visible page and the inspector. Pages that hold
-text fields rebuild only when their structure changes, never under a field
-being typed in.
+`prefs`, `edited`, `clear_text_selection`, `popout`, `flash`; the window
+coalesces them into one idle refresh of the visible page, the inspector and
+the charts' own windows. Pages that hold text fields rebuild only when their
+structure changes, never under a field being typed in.
+
+### 2.1.1 Charts, Ctrl+W and Lines
+
+As on macOS (macos/docs/MAINTENANCE.md §2.0), with the logic in the session
+so it is tested without GTK (`ChartAndTabTests`):
+
+- `Session.pop_out(chart)` and `pop_in(chart)` keep `popped_out` and emit
+  `popout`; the window opens or destroys a `ChartWindow` (an
+  `Adw.ApplicationWindow` of the app). Closing that window (its close button,
+  or Ctrl+W, which reaches the window's own `close` action) calls
+  `MainWindow.chart_window_closed`, which pops the chart back in. Closing the
+  main window or the project closes the charts' windows (`destroy()`, which
+  doesn't emit `close-request`).
+- `Session.flash_open_codes_at` (double-click on a character of a coded
+  highlight: a capture-phase click gesture on the text view, claimed only
+  then, so other double-clicks still select a word; a click gesture on a PDF
+  page) and `flash_person` (double-click on a speaker's name, from the hit
+  boxes `_draw_left` records) call `flash_chart`, which shows the chart's
+  page (or presents its window) and emits `flash`; the chart takes the
+  request with `take_flash` when it is built or told.
+- Ctrl+W (`win.close`) in the main window calls
+  `Session.close_working_area_tab`: the item on show leaves the Working
+  Area and its neighbour shows. It no longer closes the main window (the
+  window's close button and Ctrl+Q still do).
+- `row_lines` (config, 1 to 4; the header bar's Lines menu, a stateful
+  `win.row-lines` action) sets the charts' item height and, through
+  `gtk4_lists.fit_lines`, the cells of the Files and Codes tables and the
+  rows of Protocol Responses and Outcomes.
+- A protocol's page (`gtk4_items.ProtocolPage`) builds a reader unless
+  `Session.take_protocol_edit` says the editor was asked for
+  (`edit_protocol_items`: a new protocol).
 
 ### 2.2 Offsets
 
@@ -155,7 +186,7 @@ are checked against their quotes when a file's pages are first read
 | §7.3: a stock themed icon, no bundled image | A bundled icon, installed in the Flatpak; `x-office-document` when run from a checkout. | The app should be recognisable in the Dock; Flatpak apps export their own icon. |
 | §7.4, README: a `.desktop` launcher installed in `~/.local` | Installed by Flatpak, named after the application ID. | Requested: Flatpak only. |
 | §9: `Adw.PreferencesWindow`, `Adw.MessageDialog`, `Adw.AboutWindow` | `Adw.PreferencesDialog`, `Adw.AlertDialog`, `Adw.AboutDialog` (libadwaita 1.5). | The window forms are deprecated from libadwaita 1.6. |
-| §9: `Adw.ViewStack` for a multi-view app | `Adw.NavigationSplitView` with a sidebar and an inspector. | Fourteen pages, item pages and a Working Area: a sidebar, as in Settings and Files. |
+| §9: `Adw.ViewStack` for a multi-view app | `Adw.NavigationSplitView` with a sidebar and an inspector. | Fifteen pages, item pages and a Working Area: a sidebar, as in Settings and Files. |
 | §6: optional index; `validate()` report | `ProjectIndex`, rebuilt after every change; what loading repaired is reported in a toast. | As on macOS. |
 
 ## 5. Tasks

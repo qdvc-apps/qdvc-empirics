@@ -346,7 +346,8 @@ extension AppModel {
         var key = ""
         perform("New Protocol") { p in key = p.addProtocol(title: "New Protocol") }
         guard !key.isEmpty else { return }
-        show(.studyProtocol(key))
+        // Made to be filled in: it opens in its editor.
+        editProtocolItems(key)
     }
 
     func addProtocolItem(to protocolKey: String) {

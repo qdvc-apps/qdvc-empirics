@@ -50,10 +50,24 @@ def run():
         s = w.session
         assert s.project is not None and len(s.project.files) == 4, "opened"
         for page in ["researchers", "layers", "settings", "protocols", "interviewees", "attributeSheets",
-                     "aprioriCodes", "openCodes", "theorisingCodes", "codingChart", "attributeSheetReport",
-                     "protocolResponses", "protocolOutcomes", "files"]:
+                     "aprioriCodes", "openCodes", "theorisingCodes", "codingChart", "interactionsChart",
+                     "attributeSheetReport", "protocolResponses", "protocolOutcomes", "files"]:
             s.set_page(page); w._flush_refresh(); spin(5)
             assert w.page_view is not None, page
+        # Three lines, then a chart in its own window, flashed, and closed.
+        s.set_row_lines(3); w._flush_refresh(); spin(5)
+        s.pop_out("interactionsChart"); w._flush_refresh(); spin(5)
+        assert "interactionsChart" in w.chart_windows, "popped out"
+        assert s.flash_person("r-a11ce000") and s.page == "files", "flash in the chart's window"
+        w.chart_windows["interactionsChart"].close(); spin(5)
+        assert "interactionsChart" not in s.popped_out, "popped back in"
+        s.set_row_lines(1); w._flush_refresh(); spin(5)
+        # A protocol opens for reading; Ctrl+W takes it out of the Working Area.
+        pr = next(iter(s.project.protocols))
+        s.show("protocol:" + pr); w._flush_refresh(); spin(5)
+        assert not w.page_view.editing, "protocol for reading"
+        w.close_command(); w._flush_refresh(); spin(5)
+        assert "protocol:" + pr not in s.working_area, "Ctrl+W"
         f = next(x for x in s.project.sorted_files if x.path.endswith("SF-2026-01.txt"))
         s.set_active_layer(s.project.inductive_layers[0].key)
         s.show("file:" + f.key); w._flush_refresh(); spin()

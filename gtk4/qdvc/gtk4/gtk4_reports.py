@@ -1,18 +1,23 @@
 """The Reports pages (CodingChart.swift, AttributeSheetReport.swift,
 ProtocolResponses.swift, ProtocolOutcomes.swift), drawn from the pure
-reports in qdvc.reports. Each starts with its scrolling content; the
-choices sit in a bar below."""
+reports in qdvc.reports: the two charts (each also in a window of its own,
+ChartWindow), the Attribute Sheet Report, Protocol Responses and Protocol
+Outcomes. Each starts with its scrolling content; the choices sit in a bar
+below."""
 
 from __future__ import annotations
 
 import math
 
-from gi.repository import Adw, Gtk, Pango, PangoCairo
+from gi.repository import Adw, Gio, GLib, Gtk, Pango, PangoCairo
 
 from .. import ui_prefs as U
-from ..reports import AttributeSheetReport, CodingChart, OutcomeCoding, ProtocolOutcomes, ProtocolResponses
+from ..reports import (
+    AttributeSheetReport, CodingChart, InteractionsChart, OutcomeCoding, ProtocolOutcomes, ProtocolResponses,
+)
 from . import gtk4_widgets as w
 from .gtk4_document import _fg, _layout
+from .gtk4_lists import fit_lines
 
 
 class ReportPage:
@@ -35,7 +40,7 @@ class ReportPage:
         self.build()
 
     def signature(self):
-        return (self.s.change_count, self.s.show_real_names)
+        return (self.s.change_count, self.s.show_real_names, self.s.row_lines)
 
     def soft_refresh(self) -> None:
         pass
@@ -53,12 +58,21 @@ class ReportPage:
                                                              lambda e: w.alert(self.win, "Not Saved", e)), "flat")]
 
 
-# Inductive Coding Chart ----------------------------------------------------------------------------
+# The charts: Inductive Coding Chart and Interactions Chart ----------------------------------------
+
+CHART_TITLES = {"codingChart": "Inductive Coding Chart", "interactionsChart": "Interactions Chart"}
+
 
 class ChartArea(Gtk.DrawingArea):
+    """A chart's columns, links and items (CodingChart.swift). Each item is
+    as many lines tall as the Lines menu says, its text centred top to
+    bottom however short it is. Click an item to light up what it is linked
+    to; double-click to open it."""
     COL_W = 210
     GAP = 70
-    ROW_H = 28
+    BOX_H = 22          # one line
+    ROW_GAP = 6
+    TOP = 36
 
     def __init__(self, page):
         super().__init__()
@@ -66,42 +80,63 @@ class ChartArea(Gtk.DrawingArea):
         self.chart = CodingChart()
         self.selected = None
         self.boxes: dict = {}
+        self.flashing: set = set()
+        self.flash_on = False
+        self.lines = 1
         self.set_draw_func(self._draw)
         g = Gtk.GestureClick(button=1)
         g.connect("pressed", self._click)
         self.add_controller(g)
 
-    def set_chart(self, chart: CodingChart) -> None:
+    def line_height(self) -> int:
+        lay = self.create_pango_layout("Ag")
+        lay.set_font_description(Pango.FontDescription.from_string("Sans 9"))
+        return max(10, lay.get_pixel_size()[1])
+
+    def box_height(self) -> int:
+        return self.BOX_H + (self.lines - 1) * self.line_height()
+
+    def set_chart(self, chart: CodingChart, lines: int) -> None:
         self.chart = chart
+        self.lines = max(1, lines)
+        bh = self.box_height()
         rows = max((len(c) for c in chart.columns), default=0)
+        tallest = rows * (bh + self.ROW_GAP)
+        self.boxes = {}
+        for ci, col in enumerate(chart.columns):
+            x = 12 + ci * (self.COL_W + self.GAP)
+            top = self.TOP + max(0, (tallest - len(col) * (bh + self.ROW_GAP)) // 2)
+            for ri, key in enumerate(col):
+                self.boxes[key] = (x, top + ri * (bh + self.ROW_GAP), self.COL_W, bh)
+        if self.selected not in self.boxes:
+            self.selected = None
         self.set_content_width(24 + len(chart.columns) * (self.COL_W + self.GAP))
-        self.set_content_height(40 + rows * self.ROW_H + 20)
+        self.set_content_height(self.TOP + tallest + 20)
         self.queue_draw()
 
-    def _title(self, key: str) -> tuple:
-        s = self.page.s
-        if key in s.project.files:
-            return s.project.files[key].display_title, None, U.ITEM_ICONS["file"]
-        c = s.project.code(key)
-        return (c.name if c else key), (c.colour if c else None), None
+    def headings(self) -> list:
+        n = len(self.chart.columns)
+        if self.page.chart == "interactionsChart":
+            return ["Researchers", "Empirical Files", "Interviewees"][:n]
+        levels = n - 2
+        return ["Empirical Files", "Open Codes"] + [f"Theorising Codes · Level {i}" if levels > 1
+                                                    else "Theorising Codes" for i in range(1, levels + 1)]
+
+    def _colour(self, key: str):
+        c = self.page.s.project.code(key)
+        return c.colour if c else None
 
     def _draw(self, area, cr, width, height) -> None:
         s = self.page.s
-        levels = len(self.chart.columns) - 2
-        heads = ["Empirical Files", "Open Codes"] + [f"Theorising Codes · Level {i}" if levels > 1
-                                                      else "Theorising Codes" for i in range(1, levels + 1)]
-        self.boxes = {}
+        heads = self.headings()
         lit = self.chart.connected(self.selected) if self.selected else None
         fg = _fg()
-        for ci, col in enumerate(self.chart.columns):
+        for ci, _col in enumerate(self.chart.columns):
             x = 12 + ci * (self.COL_W + self.GAP)
             lay = _layout(cr, heads[ci] if ci < len(heads) else "", 9, bold=True)
             cr.set_source_rgba(*fg, 0.6)
             cr.move_to(x, 8)
             PangoCairo.show_layout(cr, lay)
-            for ri, key in enumerate(col):
-                y = 36 + ri * self.ROW_H
-                self.boxes[key] = (x, y, self.COL_W, self.ROW_H - 6)
         for a, b in self.chart.edges:
             if a not in self.boxes or b not in self.boxes:
                 continue
@@ -115,15 +150,24 @@ class ChartArea(Gtk.DrawingArea):
             cr.curve_to(x1 + 30, y1, x2 - 30, y2, x2, y2)
             cr.stroke()
         for key, (x, y, bw, bh) in self.boxes.items():
-            title, colour, _ = self._title(key)
-            on = lit is None or key in lit
+            title = s.item_title(key)
+            colour = self._colour(key)
+            flashing = self.flash_on and key in self.flashing
+            on = lit is None or key in lit or flashing
             alpha = 1 if on else 0.3
-            if key == self.selected:
+            if flashing:
+                cr.set_source_rgba(0.21, 0.52, 0.89, 0.42)
+            elif key == self.selected:
                 cr.set_source_rgba(0.21, 0.52, 0.89, 0.18)
             else:
                 cr.set_source_rgba(*fg, 0.05)
             cr.rectangle(x, y, bw, bh)
             cr.fill()
+            if flashing:
+                cr.set_source_rgba(0.21, 0.52, 0.89, 1)
+                cr.set_line_width(2.5)
+                cr.rectangle(x + 1, y + 1, bw - 2, bh - 2)
+                cr.stroke()
             if colour:
                 r, g, b = U.rgb(colour)
                 cr.set_source_rgba(r, g, b, alpha)
@@ -131,38 +175,75 @@ class ChartArea(Gtk.DrawingArea):
                 cr.fill()
             lay = _layout(cr, title, 9, width=bw - 60)
             lay.set_ellipsize(Pango.EllipsizeMode.END)
-            lay.set_height(-1)
+            lay.set_height(-self.lines)        # at most this many lines
+            _tw, th = lay.get_pixel_size()
             cr.set_source_rgba(*fg, alpha)
-            cr.move_to(x + 20, y + 4)
+            cr.move_to(x + 20, y + (bh - th) / 2)
             PangoCairo.show_layout(cr, lay)
             wid = s.wid(key)
             lw = _layout(cr, wid, 8, bold=True)
-            tw, _th = lw.get_pixel_size()
+            tw, wh = lw.get_pixel_size()
             cr.set_source_rgba(*fg, 0.55 * alpha)
-            cr.move_to(x + bw - tw - 6, y + 5)
+            cr.move_to(x + bw - tw - 6, y + (bh - wh) / 2)
             PangoCairo.show_layout(cr, lw)
 
     def _click(self, g, n, x, y) -> None:
         for key, (bx, by, bw, bh) in self.boxes.items():
             if bx <= x <= bx + bw and by <= y <= by + bh:
                 if n == 2:
-                    self.page.s.open_key(key)
+                    self.page.open(key)
                     return
-                self.selected = key
-                self.page.s.table_selection = key
-                self.page.win.inspector.refresh()
-                self.queue_draw()
+                self.page.select(key)
                 return
-        self.selected = None
+        self.page.select(None)
+
+    def flash(self, keys: list, scroller: Gtk.ScrolledWindow) -> None:
+        """Selects and scrolls to the first of the items, then flashes them
+        all a few times."""
+        shown = [k for k in keys if k in self.boxes]
+        if not shown:
+            return
+        self.page.select(shown[0])
+        self.flashing = set(shown)
+
+        def scroll():
+            x, y, bw, bh = self.boxes.get(shown[0], (0, 0, 0, 0))
+            for adj, centre in ((scroller.get_hadjustment(), x + bw / 2), (scroller.get_vadjustment(), y + bh / 2)):
+                adj.set_value(max(adj.get_lower(), min(adj.get_upper() - adj.get_page_size(),
+                                                       centre - adj.get_page_size() / 2)))
+            return False
+        # After the page (and any items just let in) has been laid out.
+        GLib.timeout_add(120, scroll)
+        ticks = [0]
+
+        def tick():
+            # On, off, on, off, on, off: then done (False stops the timeout).
+            ticks[0] += 1
+            self.flash_on = ticks[0] < 6 and ticks[0] % 2 == 0
+            self.queue_draw()
+            if ticks[0] >= 6:
+                self.flashing = set()
+                return False
+            return True
+        self.flash_on = True
         self.queue_draw()
+        GLib.timeout_add(280, tick)
 
 
-class CodingChartPage(ReportPage):
-    def __init__(self, win):
+class ChartPage(ReportPage):
+    """Reports › Inductive Coding Chart, or Reports › Interactions Chart:
+    researchers, files and interviewees linked where a person is assigned to
+    one of a file's speakers. Either can open in a window of its own (Open in
+    New Window); its page in the main window then says so."""
+
+    def __init__(self, win, chart: str = "codingChart", own_window: bool = False):
         super().__init__(win)
+        self.chart = chart
+        self.own_window = own_window
         self.include = False
         self.area = ChartArea(self)
-        self.content.set_child(w.scrolled(self.area, h=True))
+        self.scroller = w.scrolled(self.area, h=True)
+        self.content.set_child(self.scroller)
         self.include_switch = Gtk.CheckButton(label="Include items nothing links to")
         self.include_switch.connect("toggled", lambda b: (setattr(self, "include", b.get_active()),
                                                           setattr(self, "_signature", None), self.refresh()))
@@ -170,17 +251,122 @@ class CodingChartPage(ReportPage):
         self.bar.append(self.include_switch)
         self.bar.append(w.label("", hexpand=True))
         self.bar.append(self.info)
+        if not own_window:
+            self.bar.append(w.button("Open in New Window", lambda: self.s.pop_out(self.chart), "flat",
+                                     icon_name="window-new-symbolic",
+                                     tooltip="Show the chart in a window of its own (close that window to bring it "
+                                             "back here)"))
         self.refresh()
+        self.take_flash()
+
+    def signature(self):
+        layer = self.s.inductive_layer
+        return (self.s.change_count, self.s.show_real_names, self.s.row_lines, layer.key if layer else None)
+
+    def make(self) -> CodingChart:
+        if self.chart == "interactionsChart":
+            return InteractionsChart.make(self.s.project, self.include)
+        layer = self.s.inductive_layer
+        return CodingChart.make(self.s.project, layer.key, self.include) if layer else CodingChart()
 
     def build(self) -> None:
-        layer = self.s.inductive_layer
-        if layer is None:
-            return
-        chart = CodingChart.make(self.s.project, layer.key, self.include)
-        self.area.set_chart(chart)
-        self.info.set_text(f"{layer.name} · {chart.unlinked} unlinked item{'' if chart.unlinked == 1 else 's'} left "
-                           "out" if not self.include else layer.name)
+        chart = self.make()
+        self.area.set_chart(chart, self.s.row_lines)
+        n = [len(c) for c in chart.columns] + [0, 0, 0]
 
+        def count(k, noun):
+            return f"{k} {noun}{'' if k == 1 else 's'}"
+        if self.chart == "interactionsChart":
+            text = f"{count(n[0], 'researcher')} · {count(n[1], 'file')} · {count(sum(n[2:]), 'interviewee')}"
+        else:
+            layer = self.s.inductive_layer
+            text = layer.name if layer else ""
+        if chart.unlinked and not self.include:
+            text += f" · {count(chart.unlinked, 'unlinked item')} left out"
+        self.info.set_text(text)
+        if any(chart.columns):
+            self.content.set_child(self.scroller)
+        elif self.chart == "interactionsChart":
+            self.content.set_child(w.status_page(
+                "No Interactions Yet", "Assign each transcript's speakers to researchers and interviewees (in a "
+                "file's inspector), and who met whom, in which file, shows here.", U.PAGE_ICONS[self.chart]))
+        else:
+            self.content.set_child(w.status_page(
+                "Nothing to Chart Yet", "Apply open codes to text, and build theorising codes from them.",
+                U.PAGE_ICONS[self.chart]))
+
+    def select(self, key) -> None:
+        self.area.selected = key
+        if not self.own_window:
+            self.s.table_selection = key
+            self.win.inspector.refresh()
+        self.area.queue_draw()
+
+    def open(self, key: str) -> None:
+        self.s.open_key(key)
+        if self.own_window:
+            self.win.present()
+
+    def take_flash(self) -> None:
+        """Takes the session's flash request for this chart, if any: shows the
+        unlinked items if one of them is asked for, then flashes them."""
+        f = self.s.take_flash(self.chart)
+        if f is None:
+            return
+        shown = {k for c in self.make().columns for k in c}
+        if not self.include and any(k not in shown for k in f.keys):
+            self.include_switch.set_active(True)    # rebuilds with them
+        self.area.flash(f.keys, self.scroller)
+
+
+class ChartPlaceholder:
+    """A chart's page in the main window while the chart is in its own
+    window."""
+
+    def __init__(self, win, chart: str):
+        self.win = win
+        self.chart = chart
+        title = CHART_TITLES.get(chart, "The chart")
+        self.widget = w.status_page(f"The {title} Is in Its Own Window",
+                                    "Close that window to bring the chart back here.", "window-new-symbolic",
+                                    w.button("Show Window", lambda: win.present_chart_window(chart), "pill"))
+
+    def refresh(self) -> None:
+        pass
+
+    def soft_refresh(self) -> None:
+        pass
+
+
+class ChartWindow(Adw.ApplicationWindow):
+    """A chart in a window of its own. Closing it (its close button, or
+    Ctrl+W) puts the chart back in the main window."""
+
+    def __init__(self, win, chart: str):
+        super().__init__(application=win.app, title=CHART_TITLES.get(chart, ""))
+        self.win = win
+        self.chart = chart
+        self.set_default_size(1100, 760)
+        self.page = ChartPage(win, chart, own_window=True)
+        header = Adw.HeaderBar()
+        self.title = Adw.WindowTitle(title=CHART_TITLES.get(chart, ""))
+        header.set_title_widget(self.title)
+        tv = Adw.ToolbarView(content=self.page.widget)
+        tv.add_top_bar(header)
+        self.set_content(tv)
+        close = Gio.SimpleAction.new("close", None)
+        close.connect("activate", lambda *_: self.close())
+        self.add_action(close)    # Ctrl+W (win.close) closes this window
+        self.connect("close-request", self._closing)
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.title.set_subtitle(self.win.session.project.settings.title)
+        self.page.refresh()
+
+    def _closing(self, *_a) -> bool:
+        self.win.chart_window_closed(self.chart)
+        return False
 
 # Attribute Sheet Report -----------------------------------------------------------------------------
 
@@ -320,6 +506,7 @@ class ProtocolResponsesPage(ReportPage):
             grid.attach(w.label(s.wid(row.file), "dim", "numeric"), 0, ri, 1, 1)
             name = w.label(s.file_title(row.file), "plain", ellipsize=True, max_width_chars=24)
             name.set_width_chars(16)
+            fit_lines(name, s.row_lines)    # as many lines tall as the Lines menu says
             title = Gtk.Button(child=name, tooltip_text=s.file_title(row.file))
             title.add_css_class("flat")
             title.connect("clicked", lambda _b, f=row.file: s.show("file:" + f))
@@ -428,8 +615,10 @@ class ProtocolOutcomesPage(ReportPage):
         for ri, row in enumerate(report.rows, 1):
             grid.attach(w.label(s.wid(row.code), "dim", "numeric"), 0, ri, 1, 1)
             t = s.tag(row.code)
-            grid.attach(w.hbox(w.dot(t.colour) if t else None, w.label(s.item_title(row.code), ellipsize=True,
-                                                                        max_width_chars=26)), 1, ri, 1, 1)
+            name = w.label(s.item_title(row.code), ellipsize=True, max_width_chars=26)
+            box = w.hbox(w.dot(t.colour) if t else None, name)
+            fit_lines(name, s.row_lines, box)    # as many lines tall as the Lines menu says
+            grid.attach(box, 1, ri, 1, 1)
             for ci, column in enumerate(report.columns + ["elsewhere"]):
                 keys = row.elsewhere if column == "elsewhere" else row.cells.get(column, [])
                 grid.attach(self._count(len(keys), keys, top), 2 + ci, ri, 1, 1)

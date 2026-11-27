@@ -67,9 +67,13 @@ columns chosen from a Columns menu there (on macOS, by right-clicking the
 headings). The order and widths of columns are not saved: the workspace's
 `table_layouts` holds SwiftUI's own layout, which this edition keeps as it
 is (see FILE_FORMAT.md). Everything else is a libadwaita boxed list or
-preferences group. The inductive coding chart is drawn with cairo, one
-widget for the whole chart; the protocol reports are grids with a popover
-for each cell's full answer or instances.
+preferences group. The two charts (inductive coding, interactions) are
+drawn with cairo, one widget for the whole chart, which can also live in a
+window of its own (Open in New Window; closing it brings the chart back);
+the protocol reports are grids with a popover for each cell's full answer
+or instances. The header bar's Lines menu makes the charts' items and the
+rows of the files, codes and protocol report tables 1 to 4 lines tall, as on
+macOS. A protocol's page opens for reading, with Edit for its editor.
 
 ## Colours and icons
 

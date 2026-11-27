@@ -216,11 +216,21 @@ def pdf():
 @step
 def pages():
     for page in ("researchers", "layers", "settings", "protocols", "interviewees", "attributeSheets", "aprioriCodes",
-                 "openCodes", "theorisingCodes", "codingChart", "attributeSheetReport", "protocolResponses",
-                 "protocolOutcomes"):
+                 "openCodes", "theorisingCodes", "codingChart", "interactionsChart", "attributeSheetReport",
+                 "protocolResponses", "protocolOutcomes"):
         s().set_page(page)
         win()._flush_refresh()
         shoot(page)
+
+
+@step
+def three_lines():
+    s().set_row_lines(3)
+    for page in ("files", "openCodes", "codingChart", "interactionsChart", "protocolResponses", "protocolOutcomes"):
+        s().set_page(page)
+        win()._flush_refresh()
+        shoot(page + "-3-lines")
+    s().set_row_lines(1)
 
 
 @step
@@ -233,6 +243,9 @@ def items():
     s().show("protocol:" + next(iter(p.protocols)))
     win()._flush_refresh()
     shoot("protocol-page")
+    s().edit_protocol_items(next(iter(p.protocols)))
+    win()._flush_refresh()
+    shoot("protocol-page-editing")
     s().show("aprioriCode:" + next(iter(p.apriori_codes)))
     win()._flush_refresh()
     shoot("apriori-page")

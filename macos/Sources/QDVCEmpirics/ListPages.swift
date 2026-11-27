@@ -25,6 +25,38 @@ extension AttributeSheet {
     }
 }
 
+/// How tall a row of N lines is in the tables that follow the toolbar's
+/// Lines menu (Empirical Files, Open Codes, Theorising Codes, Protocol
+/// Responses, Protocol Outcomes).
+enum RowLines {
+    /// The table font's line height, rounded up.
+    static let lineHeight: CGFloat = ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: NSFont.systemFontSize)))
+
+    static func height(_ lines: Int) -> CGFloat { CGFloat(max(1, lines)) * lineHeight }
+}
+
+/// A table cell N lines tall: its text wraps onto up to N lines, and the
+/// cell is that tall even when its text is shorter, centred top to bottom.
+/// One line leaves the cell as it always was.
+struct RowLinesCell: ViewModifier {
+    var lines: Int
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if lines > 1 {
+            content
+                .lineLimit(lines)
+                .frame(maxWidth: .infinity, minHeight: RowLines.height(lines), alignment: .leading)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func rowLines(_ lines: Int) -> some View { modifier(RowLinesCell(lines: lines)) }
+}
+
 /// The bar under a table: add buttons, a filter, a count. (As in QDVC
 /// Response Letter's Variables page: below the table, in a VStack; nothing
 /// fixed above the table, which starts at the top of the page.)
@@ -65,40 +97,48 @@ struct FilesTable: View {
         let _ = answerTexts.update(model, columns: model.shownQuestionColumns(for: .files), targets: visible.map(\.key))
         let rows: [EmpiricalFile] = visible.sorted(using: sortOrder)
         let coded = model.project.files.values.filter { $0.status == .coded }.count
+        let lines = model.rowLines
         VStack(spacing: 0) {
             Table(rows, selection: $model.tableSelection, sortOrder: $sortOrder,
                   columnCustomization: model.questionColumnCustomization($customization, columns: questions, target: .files)) {
                 // Working identifiers follow alphabetical order of the
                 // titles, so sorting by title sorts by number.
                 TableColumn("No.", value: \EmpiricalFile.displayTitle) { (f: EmpiricalFile) in
-                    WorkingIDCell(model: model, key: f.key)
+                    WorkingIDCell(model: model, key: f.key).rowLines(lines)
                 }
                 .width(min: 50, ideal: 62, max: 80)
                 TableColumn("Status", value: \EmpiricalFile.statusOrder) { (f: EmpiricalFile) in
                     Label(f.status.label, systemImage: f.status.symbol)
                         .foregroundStyle(f.status.tint)
+                        .rowLines(lines)
                 }
                 .width(min: 90, ideal: 110, max: 130)
                 TableColumn("ID", value: \EmpiricalFile.customID) { (f: EmpiricalFile) in
-                    Text(f.customID).font(.body.monospaced())
+                    Text(f.customID).font(.body.monospaced()).rowLines(lines)
                 }
                 .width(min: 60, ideal: 120, max: 200)
-                TableColumn("Title", value: \EmpiricalFile.displayTitle)
-                    .width(min: 120, ideal: 240)
-                TableColumn("Date", value: \EmpiricalFile.date)
-                    .width(min: 70, ideal: 90, max: 120)
-                TableColumn("Kind", value: \EmpiricalFile.kindLabel)
-                    .width(min: 60, ideal: 80, max: 110)
+                TableColumn("Title", value: \EmpiricalFile.displayTitle) { (f: EmpiricalFile) in
+                    Text(f.displayTitle).rowLines(lines)
+                }
+                .width(min: 120, ideal: 240)
+                TableColumn("Date", value: \EmpiricalFile.date) { (f: EmpiricalFile) in
+                    Text(f.date).rowLines(lines)
+                }
+                .width(min: 70, ideal: 90, max: 120)
+                TableColumn("Kind", value: \EmpiricalFile.kindLabel) { (f: EmpiricalFile) in
+                    Text(f.kindLabel).rowLines(lines)
+                }
+                .width(min: 60, ideal: 80, max: 110)
                 TableColumn("Selections") { (f: EmpiricalFile) in
-                    Text("\(model.index.selectionCount[f.key] ?? 0)").monospacedDigit()
+                    Text("\(model.index.selectionCount[f.key] ?? 0)").monospacedDigit().rowLines(lines)
                 }
                 .width(min: 60, ideal: 70, max: 90)
                 TableColumn("Attribute Sheets") { (f: EmpiricalFile) in
-                    Text(model.attributeSheetTitles(f.key)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.attributeSheetTitles(f.key)).foregroundStyle(.secondary).lineLimit(lines).rowLines(lines)
                 }
                 .width(min: 80, ideal: 160)
                 TableColumn("Location", value: \EmpiricalFile.path) { (f: EmpiricalFile) in
-                    Text(f.path).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text(f.path).font(.caption.monospaced()).foregroundStyle(.secondary).rowLines(lines)
                 }
                 .width(min: 100, ideal: 200)
                 questionTableColumns(questions)
@@ -132,7 +172,7 @@ struct FilesTable: View {
         TableColumnForEach(columns) { c in
             TableColumn(c.heading, sortUsing: KeyPathComparator(\EmpiricalFile.key,
                                                               comparator: AnswerOrder(question: c.question, texts: answerTexts))) { (f: EmpiricalFile) in
-                AnswerCell(model: model, column: c, target: f.key)
+                AnswerCell(model: model, column: c, target: f.key, lines: model.rowLines).rowLines(model.rowLines)
             }
             .width(min: 60, ideal: 140)
             .customizationID(c.id)
@@ -185,11 +225,12 @@ struct CodesTable: View {
         let questions = model.questionColumns(for: target)
         let _ = answerTexts.update(model, columns: model.shownQuestionColumns(for: target), targets: shown.map(\.key))
         let rows: [QDACode] = shown.sorted(using: sortOrder)
+        let lines = model.rowLines
         VStack(spacing: 0) {
             Table(rows, selection: $model.tableSelection, sortOrder: $sortOrder,
                   columnCustomization: model.questionColumnCustomization($customization, columns: questions, target: target)) {
                 TableColumn("No.", value: \QDACode.name) { (c: QDACode) in
-                    WorkingIDCell(model: model, key: c.key)
+                    WorkingIDCell(model: model, key: c.key).rowLines(lines)
                 }
                 .width(min: 50, ideal: 62, max: 80)
                 TableColumn("Name", value: \QDACode.name) { (c: QDACode) in
@@ -197,30 +238,31 @@ struct CodesTable: View {
                         CodeDot(color: c.color)
                         Text(c.name)
                     }
+                    .rowLines(lines)
                 }
                 .width(min: 140, ideal: 240)
                 TableColumn("Evidence", value: \QDACode.evidenceCount) { (c: QDACode) in
-                    Text("\(c.evidence.count)").monospacedDigit()
+                    Text("\(c.evidence.count)").monospacedDigit().rowLines(lines)
                 }
                 .width(min: 60, ideal: 70, max: 90)
                 TableColumn("Files") { (c: QDACode) in
-                    Text("\(model.index.filesForCode[c.key]?.count ?? 0)").monospacedDigit()
+                    Text("\(model.index.filesForCode[c.key]?.count ?? 0)").monospacedDigit().rowLines(lines)
                 }
                 .width(min: 40, ideal: 50, max: 70)
                 TableColumn("Evidence For") { (c: QDACode) in
-                    Text(parentNames(c)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(parentNames(c)).foregroundStyle(.secondary).lineLimit(lines).rowLines(lines)
                 }
                 .width(min: 100, ideal: 200)
                 TableColumn("Questions", value: \QDACode.questionCount) { (c: QDACode) in
-                    Text(c.questions.isEmpty ? "" : "\(c.questions.count)").monospacedDigit()
+                    Text(c.questions.isEmpty ? "" : "\(c.questions.count)").monospacedDigit().rowLines(lines)
                 }
                 .width(min: 60, ideal: 70, max: 90)
                 TableColumn("Attribute Sheets") { (c: QDACode) in
-                    Text(model.attributeSheetTitles(c.key)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.attributeSheetTitles(c.key)).foregroundStyle(.secondary).lineLimit(lines).rowLines(lines)
                 }
                 .width(min: 80, ideal: 160)
                 TableColumn("Quick") { (c: QDACode) in
-                    Text(model.quickSlot(of: c.key).map { "\($0)" } ?? "").monospacedDigit()
+                    Text(model.quickSlot(of: c.key).map { "\($0)" } ?? "").monospacedDigit().rowLines(lines)
                 }
                 .width(min: 40, ideal: 44, max: 60)
                 questionTableColumns(questions)
@@ -251,7 +293,7 @@ struct CodesTable: View {
         TableColumnForEach(columns) { c in
             TableColumn(c.heading, sortUsing: KeyPathComparator(\QDACode.key,
                                                               comparator: AnswerOrder(question: c.question, texts: answerTexts))) { (code: QDACode) in
-                AnswerCell(model: model, column: c, target: code.key)
+                AnswerCell(model: model, column: c, target: code.key, lines: model.rowLines).rowLines(model.rowLines)
             }
             .width(min: 60, ideal: 140)
             .customizationID(c.id)

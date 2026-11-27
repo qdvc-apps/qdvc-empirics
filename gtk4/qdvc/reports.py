@@ -1,6 +1,7 @@
 """The data behind the Reports pages (Reports.swift): the Inductive Coding
-Chart, the Attribute Sheet Report, Protocol Responses and Protocol
-Outcomes. Worked out without any interface, so they can be tested."""
+Chart, the Interactions Chart, the Attribute Sheet Report, Protocol
+Responses and Protocol Outcomes. Worked out without any interface, so they
+can be tested."""
 
 from __future__ import annotations
 
@@ -91,8 +92,6 @@ class CodingChart:
         def keep(k):
             return include_unlinked or k in linked
 
-        def by_title(items):
-            return [k for k, _ in sorted(items, key=lambda kt: (textfold.standard_key(kt[1]), kt[0]))]
         columns = [by_title([(f.key, f.display_title) for f in files]),
                    by_title([(c.key, c.name) for c in open_ if keep(c.key)])]
         max_level = max(level.values(), default=0)
@@ -100,6 +99,44 @@ class CodingChart:
             columns.append(by_title([(c.key, c.name) for c in theorising if level.get(c.key) == l and keep(c.key)]))
         while len(columns) > 2 and not columns[-1]:
             columns.pop()
+        sorted_edges = sorted(edges)
+        return CodingChart(reduce_crossings(columns, sorted_edges), sorted_edges, unlinked)
+
+
+def by_title(items) -> list:
+    """Keys of (key, title) pairs in natural order of their titles (ties by
+    key), as the working identifiers are numbered."""
+    return [k for k, _ in sorted(items, key=lambda kt: (textfold.standard_key(kt[1]), kt[0]))]
+
+
+class InteractionsChart:
+    """How researchers and interviewees have crossed paths through the
+    empirical files: researchers on the left, files in the middle,
+    interviewees on the right. A person is linked to a file when they are
+    assigned to one of its speakers (the Interlocutor layer), nothing else.
+    It has the Inductive Coding Chart's shape, so it is drawn, lit up and
+    ordered the same way."""
+
+    @staticmethod
+    def make(p, include_unlinked: bool = False) -> CodingChart:
+        edges = set()
+        for m in p.speaker_maps.values():
+            if m.file_key not in p.files:
+                continue
+            for a in m.assignments:
+                if p.researcher(a.person) is not None:
+                    edges.add((a.person, m.file_key))
+                elif p.interviewee(a.person) is not None:
+                    edges.add((m.file_key, a.person))
+        linked = {x for e in edges for x in e}
+
+        def keep(k):
+            return include_unlinked or k in linked
+        everyone = [r.key for r in p.researchers] + list(p.files) + [i.key for i in p.interviewees]
+        unlinked = 0 if include_unlinked else sum(1 for k in everyone if k not in linked)
+        columns = [by_title([(r.key, r.full_name) for r in p.researchers if keep(r.key)]),
+                   by_title([(f.key, f.display_title) for f in p.files.values() if keep(f.key)]),
+                   by_title([(i.key, i.full_name) for i in p.interviewees if keep(i.key)])]
         sorted_edges = sorted(edges)
         return CodingChart(reduce_crossings(columns, sorted_edges), sorted_edges, unlinked)
 

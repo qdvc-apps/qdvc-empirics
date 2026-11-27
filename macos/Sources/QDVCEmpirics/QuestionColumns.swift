@@ -267,11 +267,14 @@ struct AnswerCell: View {
     let model: AppModel
     var column: QuestionColumn
     var target: String
+    /// Lines the answer may wrap onto (the toolbar's Lines, in the tables
+    /// that follow it).
+    var lines = 1
 
     var body: some View {
         let s = model.answerSummary(column, target: target)
         Text(s.text)
-            .lineLimit(1)
+            .lineLimit(max(1, lines))
             .foregroundStyle(s.differs ? Color.orange : Color.primary)
             .help(s.help)
     }

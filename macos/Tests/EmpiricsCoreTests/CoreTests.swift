@@ -599,6 +599,45 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(all.columns[0].count, 3)
     }
 
+    func testInteractionsChartLinksPeopleThroughSpeakers() throws {
+        var p = Project.new(title: "Interactions")
+        let f1 = p.addFile(path: "a.txt", kind: .text, title: "Interview A")
+        let f2 = p.addFile(path: "b.txt", kind: .text, title: "Interview B")
+        let quiet = p.addFile(path: "c.txt", kind: .text, title: "Field notes")
+        p.researchers = [Researcher(key: "r-00000001", firstName: "Alice", lastName: "Bob"),
+                         Researcher(key: "r-00000002", firstName: "Zoe", lastName: "Ash")]
+        p.interviewees = [Interviewee(key: "i-00000001", firstName: "John", lastName: "Smith"),
+                          Interviewee(key: "i-00000002", firstName: "Priya", lastName: "Natarajan"),
+                          Interviewee(key: "i-00000003", firstName: "Nobody", lastName: "Yet")]
+        p.speakerMaps[f1] = SpeakerMap(fileKey: f1, assignments: [SpeakerAssignment(label: "AB", person: "r-00000001"),
+                                                                    SpeakerAssignment(label: "JS", person: "i-00000001")])
+        p.speakerMaps[f2] = SpeakerMap(fileKey: f2, assignments: [SpeakerAssignment(label: "AB", person: "r-00000001"),
+                                                                    SpeakerAssignment(label: "PN", person: "i-00000002"),
+                                                                    SpeakerAssignment(label: "JS", person: "i-00000001"),
+                                                                    SpeakerAssignment(label: "Gone", person: "i-0000dead")])
+        // A map for a file no longer in the project links nobody.
+        p.speakerMaps["f-0000dead"] = SpeakerMap(fileKey: "f-0000dead",
+                                                 assignments: [SpeakerAssignment(label: "ZA", person: "r-00000002")])
+
+        let chart = InteractionsChart.make(p)
+        XCTAssertEqual(chart.columns.count, 3)
+        XCTAssertEqual(chart.columns[0], ["r-00000001"])
+        XCTAssertEqual(Set(chart.columns[1]), [f1, f2])
+        XCTAssertEqual(Set(chart.columns[2]), ["i-00000001", "i-00000002"])
+        XCTAssertEqual(chart.edges.count, 2 + 3)   // Alice to both files; John twice, Priya once
+        XCTAssertTrue(chart.edges.contains(CodingChart.Edge(from: "r-00000001", to: f2)))
+        XCTAssertTrue(chart.edges.contains(CodingChart.Edge(from: f2, to: "i-00000002")))
+        XCTAssertEqual(chart.unlinked, 3)   // Zoe, the field notes, Nobody
+        XCTAssertEqual(chart.connected(to: "i-00000002"), ["i-00000002", f2, "r-00000001"])
+        XCTAssertEqual(chart.connected(to: f1), [f1, "r-00000001", "i-00000001"])
+
+        let all = InteractionsChart.make(p, includeUnlinked: true)
+        XCTAssertEqual(all.columns[0].count, 2)
+        XCTAssertTrue(all.columns[1].contains(quiet))
+        XCTAssertEqual(all.columns[2].count, 3)
+        XCTAssertEqual(all.unlinked, 0)
+    }
+
     func testAttributeSheetReportRowsAndCSV() throws {
         var p = Project.new(title: "Report")
         let f1 = p.addFile(path: "a.txt", kind: .text, title: "Alpha")

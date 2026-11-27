@@ -121,13 +121,15 @@ struct WorkingIDCell: View {
     }
 }
 
-/// An item on exactly one line: icon (fixed width, neutral colour), title
+/// An item on exactly one line (or, in the charts and report tables, up to
+/// the toolbar's Lines): icon (fixed width, neutral colour), title
 /// (truncated), and the working-identifier badge on the right.
 struct ItemLine: View {
     let model: AppModel
     var key: String
     var iconWidth: CGFloat = 18
     var badge = true
+    var lines = 1
 
     var body: some View {
         HStack(spacing: 6) {
@@ -135,8 +137,9 @@ struct ItemLine: View {
                 .foregroundStyle(.secondary)
                 .frame(width: iconWidth, alignment: .center)
             Text(model.itemTitle(key))
-                .lineLimit(1)
+                .lineLimit(max(1, lines))
                 .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: lines > 1)
             Spacer(minLength: 4)
             if badge {
                 WorkingBadge(text: model.wid(key), color: model.itemAccent(key))

@@ -112,24 +112,118 @@ struct ProtocolTableMenu: View {
 
 // MARK: - Protocol page
 
+/// A protocol's page: for reading, until Edit opens its editor (Done closes
+/// it again). It opens in the editor only when that was asked for (Edit
+/// Items…, Edit Protocol, a protocol just made: `AppModel.protocolToEdit`).
 struct ProtocolPage: View {
     @Environment(AppModel.self) private var model
     let protocolKey: String
+    @State private var editing = false
 
     var body: some View {
         if let pr = model.project.protocols[protocolKey] {
-            ProtocolEditor(studyProtocol: pr)
+            Group {
+                if editing {
+                    ProtocolEditor(studyProtocol: pr) { editing = false }
+                } else {
+                    ProtocolReader(studyProtocol: pr) { editing = true }
+                }
+            }
+            .onAppear { takeEditRequest() }
+            .onChange(of: model.protocolToEdit) { _, _ in takeEditRequest() }
         } else {
             ContentUnavailableView("Protocol Deleted", systemImage: "list.bullet.rectangle")
         }
     }
+
+    func takeEditRequest() {
+        guard model.protocolToEdit == protocolKey else { return }
+        editing = true
+        model.protocolToEdit = nil
+    }
+
+    /// "Followed by 2 files · 5 segments marked".
+    static func usage(_ model: AppModel, _ studyProtocol: StudyProtocol, _ segments: [String: Int]) -> some View {
+        let files = model.filesFollowing(studyProtocol.key).count
+        let count = studyProtocol.items.reduce(0) { $0 + (segments[$1.key] ?? 0) }
+        return Text("Followed by \(files) file\(files == 1 ? "" : "s") · \(count) segment\(count == 1 ? "" : "s") marked")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
 }
 
-/// A protocol's own page: its title, description and items. Each item has
+/// A protocol to read: its title, description and items (number, label,
+/// full wording, how often marked), with Edit to change them.
+struct ProtocolReader: View {
+    @Environment(AppModel.self) private var model
+    var studyProtocol: StudyProtocol
+    var onEdit: () -> Void
+
+    var body: some View {
+        let segments = model.segmentCounts()
+        let pr = studyProtocol
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(pr.title.isEmpty ? "Untitled" : pr.title)
+                        .font(.title2.weight(.semibold))
+                        .textSelection(.enabled)
+                    WorkingBadge(text: model.wid(pr.key), color: nil)
+                    Spacer(minLength: 8)
+                    Button {
+                        onEdit()
+                    } label: {
+                        Label("Edit", systemImage: "pencil")
+                    }
+                    .help("Edit the protocol's title, description and items")
+                }
+                if !pr.description.isEmpty {
+                    Text(pr.description)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ProtocolPage.usage(model, pr, segments)
+                Divider()
+                Text("Items").font(.headline)
+                if pr.items.isEmpty {
+                    Text("No items yet. Click Edit to add them.").foregroundStyle(.secondary)
+                }
+                ForEach(Array(pr.items.enumerated()), id: \.element.key) { i, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(i + 1).").font(.headline).monospacedDigit()
+                            .foregroundStyle(Color(nsColor: .protocolSegment))
+                            .frame(minWidth: 24, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.label.isEmpty ? "Untitled" : item.label)
+                                .font(.headline)
+                            if !item.text.isEmpty {
+                                Text(item.text)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            let n = segments[item.key] ?? 0
+                            Text(n == 0 ? "not marked yet" : "\(n) segment\(n == 1 ? "" : "s")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+}
+
+/// A protocol's editor: its title, description and items. Each item has
 /// a short label (for margins and column headings) and its full wording.
 struct ProtocolEditor: View {
     @Environment(AppModel.self) private var model
     var studyProtocol: StudyProtocol
+    var onDone: () -> Void
 
     var body: some View {
         let key = studyProtocol.key
@@ -142,6 +236,9 @@ struct ProtocolEditor: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.title2)
                     WorkingBadge(text: model.wid(key), color: nil)
+                    // No Return shortcut: Return belongs to the text fields.
+                    Button("Done") { onDone() }
+                        .help("Back to reading the protocol")
                 }
                 TextField("Description (what this protocol structures, where it comes from)", text: Binding(
                     get: { model.project.protocols[key]?.description ?? "" },
@@ -149,7 +246,7 @@ struct ProtocolEditor: View {
                 ), axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
-                usage(segments)
+                ProtocolPage.usage(model, studyProtocol, segments)
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Items").font(.headline)
@@ -186,13 +283,6 @@ struct ProtocolEditor: View {
         }
     }
 
-    func usage(_ segments: [String: Int]) -> some View {
-        let files = model.filesFollowing(studyProtocol.key).count
-        let count = studyProtocol.items.reduce(0) { $0 + (segments[$1.key] ?? 0) }
-        return Text("Followed by \(files) file\(files == 1 ? "" : "s") · \(count) segment\(count == 1 ? "" : "s") marked")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-    }
 }
 
 struct ProtocolItemEditor: View {
@@ -293,7 +383,7 @@ struct ProtocolSummary: View {
                     }
                 }
                 HStack {
-                    Button("Edit Items…") { model.show(.studyProtocol(protocolKey)) }
+                    Button("Edit Items…") { model.editProtocolItems(protocolKey) }
                     if model.sidebar != .protocolResponses {
                         Button("Show Report") {
                             model.reportProtocol = protocolKey

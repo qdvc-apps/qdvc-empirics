@@ -91,7 +91,7 @@ struct ProtocolResponsesPage: View {
                 }
                 .fixedSize()
                 if let key {
-                    Button("Edit Protocol") { model.show(.studyProtocol(key)) }
+                    Button("Edit Protocol") { model.editProtocolItems(key) }
                 }
                 Spacer(minLength: 8)
                 if let report {
@@ -192,11 +192,14 @@ struct ProtocolResponsesTable: View {
 
     func rowView(_ row: ProtocolResponses.Row, index: Int) -> some View {
         let selected = model.tableSelection == row.file
+        let lines = model.rowLines
         return HStack(alignment: .top, spacing: 0) {
-            ItemLine(model: model, key: row.file, iconWidth: 16)
+            // As many lines tall as the toolbar's Lines, centred top to bottom.
+            ItemLine(model: model, key: row.file, iconWidth: 16, lines: lines)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(width: Self.fileWidth, alignment: .leading)
+                .frame(minHeight: RowLines.height(lines) + 12, alignment: .center)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.show(.file(row.file)) }
             ForEach(report.studyProtocol.items) { item in

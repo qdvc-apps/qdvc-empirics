@@ -140,20 +140,78 @@ class CodePage(Page):
 
 
 class ProtocolPage(Page):
+    """A protocol's page: for reading, until Edit opens its editor (Done
+    closes it again). It opens in the editor only when that was asked for
+    (Edit Items, a protocol just made: Session.edit_protocol_items)."""
+
     def __init__(self, win, key: str):
         super().__init__(win)
         self.key = key
+        self.editing = self.s.take_protocol_edit(key)
         self.refresh()
 
     def signature(self):
         pr = self.s.project.protocols.get(self.key)
-        return (self.s.change_count if pr is None else tuple(i.key for i in pr.items), self.s.undo_name)
+        if not self.editing:
+            return (False, self.s.change_count, self.s.show_real_names)
+        return (True, self.s.change_count if pr is None else tuple(i.key for i in pr.items), self.s.undo_name)
+
+    def set_editing(self, editing: bool) -> None:
+        self.editing = editing
+        self._signature = None
+        self.refresh()
 
     def build(self) -> None:
+        if self.editing:
+            self.build_editor()
+        else:
+            self.build_reader()
+
+    def _usage(self, pr) -> Gtk.Widget:
+        s = self.s
+        files = len(s.files_following(self.key))
+        segments = sum(s.segment_count(i.key) for i in pr.items)
+        return w.label(f"Followed by {files} file{'' if files == 1 else 's'} · {segments} "
+                       f"segment{'' if segments == 1 else 's'} marked", "caption", "dim")
+
+    def build_reader(self) -> None:
         s = self.s
         pr = s.project.protocols.get(self.key)
         if pr is None:
             return
+        self.body.append(w.hbox(w.label(pr.title or "Untitled", "title-1", wrap=True, selectable=True,
+                                        hexpand=True),
+                                w.badge(s.wid(pr.key)),
+                                w.button("Edit", lambda: self.set_editing(True), icon_name="document-edit-symbolic",
+                                         tooltip="Edit the protocol's title, description and items"),
+                                spacing=10))
+        if pr.description:
+            self.body.append(w.label(pr.description, wrap=True, selectable=True))
+        self.body.append(self._usage(pr))
+        self.body.append(Gtk.Separator())
+        self.body.append(w.label("Items", "title-3"))
+        if not pr.items:
+            self.body.append(w.label("No items yet. Click Edit to add them.", "dim"))
+        for n, item in enumerate(pr.items, 1):
+            count = s.segment_count(item.key)
+            text = w.vbox(w.label(item.label or "Untitled", "heading", wrap=True, selectable=True), spacing=4,
+                          hexpand=True)
+            if item.text:
+                text.append(w.label(item.text, wrap=True, selectable=True))
+            text.append(w.label("not marked yet" if count == 0 else f"{count} segment{'' if count == 1 else 's'}",
+                                "caption", "dim"))
+            number = w.label(f"{n}.", "heading", "numeric", width_chars=3, xalign=1.0)
+            number.set_valign(Gtk.Align.START)
+            self.body.append(w.hbox(number, text, spacing=10))
+
+    def build_editor(self) -> None:
+        s = self.s
+        pr = s.project.protocols.get(self.key)
+        if pr is None:
+            return
+        self.body.append(w.hbox(w.label("Editing", "dim", hexpand=True),
+                                w.button("Done", lambda: self.set_editing(False), "suggested-action",
+                                         tooltip="Back to reading the protocol")))
         g = w.preferences_group("Protocol", "A predefined set of items (the questions of an interview protocol, the "
                                 "sections of an article) whose prompts and responses you mark in the files on a "
                                 "deductive layer (Q and A).")

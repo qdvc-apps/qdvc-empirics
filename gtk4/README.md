@@ -45,10 +45,11 @@ in full. In short:
 - A **sidebar** with five sections: Project (Empirical Files, Researchers,
   Layers, Project Settings), Deductive (Protocols, Interviewees, Attribute
   Sheets, A Priori Codes), Inductive (Open Codes, Theorising Codes), Reports
-  (Inductive Coding Chart, Attribute Sheet Report, Protocol Responses,
-  Protocol Outcomes) and the **Working Area** (the items you are working on;
-  right-click to reorder or remove), with the project's coding progress at
-  its foot.
+  (Inductive Coding Chart, Interactions Chart, Attribute Sheet Report,
+  Protocol Responses, Protocol Outcomes) and the **Working Area** (the items
+  you are working on; right-click to reorder or remove, or Ctrl+W to take the
+  page on show out of it, as with a tab), with the project's coding progress
+  at its foot.
 - An **inspector** on the right (F9) that follows the page.
 - **Working identifiers** (`EF 3`, `OC 12`, `AST 2`…) everywhere, as on
   macOS: in the No. columns, the Working Area, the inspector, the code
@@ -69,13 +70,24 @@ in full. In short:
   file is coded. Right-click for more: edit the text in place (written to
   the full-texts file after you confirm, with every selection adjusted),
   merge adjacent selections, rotate a PDF page (saved in the workspace).
-- **Code pages** with their evidence and interpretations; protocol,
-  a priori code, attribute sheet, researcher and interviewee pages;
-  attribute sheet response sheets for each researcher.
+  Double-click a coded highlight for the Inductive Coding Chart with its open
+  codes flashing, or a speaker's name for the Interactions Chart with that
+  person flashing.
+- **Code pages** with their evidence and interpretations; protocol pages
+  (for reading, with Edit to change the items), a priori code, attribute
+  sheet, researcher and interviewee pages; attribute sheet response sheets
+  for each researcher.
 - **Reports**: the inductive coding chart from files to open codes to
-  theorising codes, the attribute sheet report, protocol responses (each
+  theorising codes, the interactions chart (researchers, the files they
+  share with interviewees through speaker assignments, and the
+  interviewees), the attribute sheet report, protocol responses (each
   file's summary per item, with the full answer a click away) and protocol
-  outcomes (which codes answer which item); each copies or saves as CSV.
+  outcomes (which codes answer which item); the tables copy or save as CSV.
+  Either chart opens in a window of its own (Open in New Window); closing
+  that window brings it back.
+- **Lines** (the header bar): 1 to 4 lines for the charts' items and the rows
+  of Empirical Files, Open Codes, Theorising Codes, Protocol Responses and
+  Protocol Outcomes, so long titles show in full.
 - **Real names** stay in mapping files in the full-texts folder; the eye
   button in the header bar (Ctrl+Shift+R) shows them.
 - **Undo and redo** (Ctrl+Z, Ctrl+Shift+Z) of every change to the project,
@@ -189,7 +201,8 @@ All are listed in the app: main menu › Keyboard Shortcuts (Ctrl+?).
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+Shift+W | Close project |
 | Ctrl+, / Ctrl+? | Preferences / keyboard shortcuts |
-| Ctrl+W / Ctrl+Q | Close window / quit |
+| Ctrl+W | Close a chart's own window; in the main window, remove the page on show from the Working Area (else nothing), as ⌘W on macOS |
+| Ctrl+Q | Quit |
 
 The single-key shortcuts work when the document has the focus.
 

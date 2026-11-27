@@ -9,7 +9,9 @@ or the session state changed), "page" (the sidebar item changed),
 "error" (a message for an alert), "reveal" (a RevealRequest), "sheet"
 ((name, args): a dialog the session asks for), "selection" (the focused
 selection or text selection changed), "palette" (the code or protocol
-palette opened or closed), "prefs" (reading preferences changed).
+palette opened or closed), "prefs" (reading preferences changed), "popout"
+((chart page, True or False): a chart moved into a window of its own, or
+back), "flash" (a ChartFlash for the chart on show to take).
 
 Pages are strings: list pages ("files", "openCodes", …) and item pages
 ("file:f-…", "code:c-…", "protocol:pr-…", "aprioriCode:apc-…",
@@ -38,8 +40,10 @@ from .records import (
 from .textedits import quote
 
 LIST_PAGES = ["files", "researchers", "layers", "settings", "protocols", "interviewees", "attributeSheets",
-              "aprioriCodes", "openCodes", "theorisingCodes", "codingChart", "attributeSheetReport",
-              "protocolResponses", "protocolOutcomes"]
+              "aprioriCodes", "openCodes", "theorisingCodes", "codingChart", "interactionsChart",
+              "attributeSheetReport", "protocolResponses", "protocolOutcomes"]
+#: The charts, which can also be shown in a window of their own.
+CHART_PAGES = ("codingChart", "interactionsChart")
 ITEM_KINDS = ["file", "code", "protocol", "aprioriCode", "attributeSheet", "researcher", "interviewee"]
 
 PROTOCOL_SEGMENT_COLOUR = "#5e5ce6"   # one colour for all segments (indigo)
@@ -75,6 +79,14 @@ class Notice:
 class RevealRequest:
     file: str
     spans: list
+    revision: int
+
+
+@dataclass
+class ChartFlash:
+    """A request for a chart to scroll to some items and flash them."""
+    chart: str
+    keys: list
     revision: int
 
 
@@ -195,6 +207,12 @@ class Session:
         self.reveal: Optional[RevealRequest] = None
         self._reveal_counter = 0
         self.file_filter = ""
+        #: Charts (their pages) shown in a window of their own.
+        self.popped_out: set = set()
+        self.chart_flash: Optional[ChartFlash] = None
+        self._flash_counter = 0
+        #: A protocol whose page opens in its editor (Edit Items, a new one).
+        self.protocol_to_edit: Optional[str] = None
 
     # Listeners --------------------------------------------------------------------
 
@@ -279,6 +297,8 @@ class Session:
     def close(self) -> None:
         self.flush_saves()
         self.save_positions()
+        for chart in sorted(self.popped_out):
+            self.emit("popout", (chart, False))
         self.workspace = None
         self.project = Project.new("")
         self.index = ProjectIndex()
@@ -726,6 +746,28 @@ class Session:
             self.set_page(self.list_page_for(item))
         self.emit("changed")
 
+    @property
+    def working_area_tab(self) -> Optional[str]:
+        """The item page on show, if it is in the Working Area: what Ctrl+W
+        takes out of it."""
+        return self.page if self.page and item_key(self.page) and self.page in self.working_area else None
+
+    def close_working_area_tab(self) -> bool:
+        """Ctrl+W in the main window: the Working Area as a tab bar. The item
+        on show leaves it and the one after it (or, at the end, before it)
+        shows instead; with none left, the item's list page. False (nothing
+        done) when the page on show isn't in the Working Area."""
+        item = self.working_area_tab
+        if item is None:
+            return False
+        i = self.working_area.index(item)
+        del self.working_area[i]
+        self._save_working_area()
+        rest = self.working_area
+        self.set_page(rest[i] if i < len(rest) else (rest[-1] if rest else self.list_page_for(item)))
+        self.emit("changed")
+        return True
+
     def clear_working_area(self, keep: Optional[str] = None) -> None:
         self.working_area = [i for i in self.working_area if i == keep]
         self._save_working_area()
@@ -818,6 +860,106 @@ class Session:
         if key:
             self.inspector_tab = "selection"
         self.emit("selection")
+
+    # Charts: flashing items, windows of their own ------------------------------------------
+
+    def open_codes_at(self, file: str, page: Optional[int], offset: int) -> list:
+        """The open codes of the coded highlight at a point of a file (the
+        smallest relevant selection of the active layer there that has any),
+        or none. Only inductive layers have open codes."""
+        layer = self.active_layer
+        if layer is None or layer.kind is not LayerKind.INDUCTIVE:
+            return []
+        hits = [x for x in layer.selections.get(file, [])
+                if not x.irrelevant and x.segment is None and x.contains(page, offset)
+                and self.index.codes_for_selection.get(x.key)]
+        if not hits:
+            return []
+        hit = min(hits, key=lambda x: x.total_length)
+        out = []
+        for k in self.index.codes_for_selection.get(hit.key, []):
+            if self.project.code(k) is not None and k not in out:
+                out.append(k)
+        return out
+
+    def flash_open_codes_at(self, file: str, page: Optional[int], offset: int) -> bool:
+        """A double-click on a highlight: shows the Inductive Coding Chart and
+        flashes the highlight's open codes. False (nothing done) where there
+        is no coded highlight, so the click selects a word as usual."""
+        codes = self.open_codes_at(file, page, offset)
+        if not codes:
+            return False
+        self.flash_chart("codingChart", codes)
+        return True
+
+    def flash_person(self, key: Optional[str]) -> bool:
+        """A double-click on a speaker's name: shows the Interactions Chart and
+        flashes the researcher or interviewee."""
+        p = self.project
+        if not key or (p.researcher(key) is None and p.interviewee(key) is None):
+            return False
+        self.flash_chart("interactionsChart", [key])
+        return True
+
+    def flash_chart(self, chart: str, keys: list) -> None:
+        """Shows a chart (its own window if it has one, else its page) and asks
+        it to scroll to the items and flash them."""
+        self._flash_counter += 1
+        self.chart_flash = ChartFlash(chart, list(keys), self._flash_counter)
+        if chart not in self.popped_out:
+            self.set_page(chart)
+        self.emit("flash", self.chart_flash)
+
+    def take_flash(self, chart: str) -> Optional[ChartFlash]:
+        """The flash request for a chart, if there is one (taken: once)."""
+        f = self.chart_flash
+        if f is None or f.chart != chart:
+            return None
+        self.chart_flash = None
+        return f
+
+    def pop_out(self, chart: str) -> None:
+        """Shows a chart in a window of its own (the window makes it); its page
+        in the main window says where it is."""
+        if chart not in CHART_PAGES or chart in self.popped_out:
+            return
+        self.popped_out.add(chart)
+        self.emit("popout", (chart, True))
+        self.emit("page")
+
+    def pop_in(self, chart: str) -> None:
+        """A chart's own window closed: the chart is back in the main window."""
+        if chart not in self.popped_out:
+            return
+        self.popped_out.discard(chart)
+        self.emit("popout", (chart, False))
+        self.emit("page")
+
+    @property
+    def row_lines(self) -> int:
+        """How many lines tall the charts' items and the rows of some tables
+        are (1 to 4; the header bar's Lines menu)."""
+        try:
+            return max(1, min(4, int(self.config.get("row_lines") or 1)))
+        except (TypeError, ValueError):
+            return 1
+
+    def set_row_lines(self, n: int) -> None:
+        self.set_pref("row_lines", max(1, min(4, int(n))))
+
+    def edit_protocol_items(self, key: str) -> None:
+        """Opens a protocol's page in its editor (Edit Items, a new protocol)."""
+        if key not in self.project.protocols:
+            return
+        self.protocol_to_edit = key
+        self.show("protocol:" + key)
+
+    def take_protocol_edit(self, key: str) -> bool:
+        """True (once) if the protocol's page should open in its editor."""
+        if self.protocol_to_edit != key:
+            return False
+        self.protocol_to_edit = None
+        return True
 
     def show_code(self, key: str) -> None:
         if self.project.code(key) is None:
@@ -1849,7 +1991,8 @@ class Session:
         made = {}
         self.perform("New Protocol", lambda p: made.setdefault("k", p.add_protocol("New Protocol")))
         if made.get("k"):
-            self.show("protocol:" + made["k"])
+            # Made to be filled in: it opens in its editor.
+            self.edit_protocol_items(made["k"])
 
     def add_protocol_item(self, protocol_key: str) -> None:
         self.perform("Add Protocol Item", lambda p: p.add_protocol_item(protocol_key, ""))

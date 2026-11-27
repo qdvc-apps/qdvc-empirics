@@ -51,7 +51,8 @@ class Inspector:
         if not s.is_open:
             return
         sig = (s.page, s.inspector_tab, s.focused_selection, s.table_selection, s.change_count,
-               s.has_text_selection, tuple(s.text_selection), s.active_layer_key, s.show_real_names)
+               s.has_text_selection, tuple(s.text_selection), s.active_layer_key, s.show_real_names,
+               tuple(sorted(s.popped_out)))
         if soft or sig == self._signature:
             return
         self._signature = sig
@@ -66,6 +67,10 @@ class Inspector:
                 self._selection(key)
             else:
                 self._file(key)
+            return
+        if s.page in s.popped_out:
+            self.body.append(w.label(U.PAGE_LABELS.get(s.page, ""), "title-2", wrap=True))
+            self.body.append(w.label("The chart is in its own window.", "dim", wrap=True))
             return
         target = key or s.table_selection
         if target is None:
