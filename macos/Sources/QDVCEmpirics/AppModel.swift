@@ -1260,6 +1260,21 @@ final class AppModel {
         return TurnDetector.suggest(label, researchers: project.researchers, interviewees: project.interviewees)
     }
 
+    /// Who speaks in each file, as the margins and the file inspector show
+    /// it: saved assignments, and speakers found in the text whose labels
+    /// match a person's name (unsaved, but shown as that person). For the
+    /// Interactions Chart and each person's Speaks In. Reads the text files
+    /// once (then cached, unobserved).
+    func speakersByFile() -> [String: Set<String>] {
+        var candidates: [String: [SpeakerCandidate]] = [:]
+        if project.settings.interlocutorLayer {
+            for f in project.files.values where f.kind.isText {
+                candidates[f.key] = speakerCandidates(f.key)
+            }
+        }
+        return InteractionsChart.speakers(project, candidates: candidates)
+    }
+
     func speakerName(_ label: String, in file: String) -> String {
         person(forSpeaker: label, in: file).flatMap { personName($0) } ?? label
     }

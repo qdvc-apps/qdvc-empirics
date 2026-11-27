@@ -91,7 +91,9 @@ struct ChartPage: View {
         case .coding:
             return CodingChart.make(model.project, layer: model.inductiveLayer?.key ?? "", includeUnlinked: includeUnlinked)
         case .interactions:
-            return InteractionsChart.make(model.project, includeUnlinked: includeUnlinked)
+            // Speakers as the files show them, matched by name or saved.
+            return InteractionsChart.make(model.project, speakers: model.speakersByFile(),
+                                          includeUnlinked: includeUnlinked)
         }
     }
 

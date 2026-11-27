@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
+from . import interlocutors as TD
 from . import textfold
 from .realnames import csv_line
 from .records import CodeKind, LayerKind, ProtocolPart, SheetCompleteness
@@ -112,22 +113,54 @@ def by_title(items) -> list:
 class InteractionsChart:
     """How researchers and interviewees have crossed paths through the
     empirical files: researchers on the left, files in the middle,
-    interviewees on the right. A person is linked to a file when they are
-    assigned to one of its speakers (the Interlocutor layer), nothing else.
-    It has the Inductive Coding Chart's shape, so it is drawn, lit up and
-    ordered the same way."""
+    interviewees on the right. A person is linked to a file when they speak
+    in it (the Interlocutor layer), nothing else: as the app shows the
+    speakers, from ``speakers``. It has the Inductive Coding Chart's shape,
+    so it is drawn, lit up and ordered the same way."""
 
     @staticmethod
-    def make(p, include_unlinked: bool = False) -> CodingChart:
-        edges = set()
+    def speakers(p, candidates=None) -> dict:
+        """Who speaks in each file (file → set of people), as the app shows
+        it: each speaker assigned to a person, and each speaker found in the
+        text (``candidates``, file → interlocutors.candidates) that isn't
+        assigned or marked not a speaker but whose label matches a person's
+        name (interlocutors.suggest). Saved assignments count whether or not
+        the speaker is found. Deleted people and files are left out."""
+        out: dict = {}
+
+        def add(person, file):
+            if p.researcher(person) is not None or p.interviewee(person) is not None:
+                out.setdefault(file, set()).add(person)
         for m in p.speaker_maps.values():
-            if m.file_key not in p.files:
+            if m.file_key in p.files:
+                for a in m.assignments:
+                    add(a.person, m.file_key)
+        for file, found in (candidates or {}).items():
+            if file not in p.files:
                 continue
-            for a in m.assignments:
-                if p.researcher(a.person) is not None:
-                    edges.add((a.person, m.file_key))
-                elif p.interviewee(a.person) is not None:
-                    edges.add((m.file_key, a.person))
+            m = p.speaker_maps.get(file)
+            for c in found:
+                n = TD.normalise(c.label)
+                if m is not None and (any(TD.normalise(x) == n for x in m.ignored) or m.person(c.label)):
+                    continue
+                person = TD.suggest(c.label, p.researchers, p.interviewees)
+                if person:
+                    add(person, file)
+        return out
+
+    @staticmethod
+    def make(p, include_unlinked: bool = False, speakers=None) -> CodingChart:
+        """The chart. ``speakers`` is who speaks in each file (``speakers``);
+        without it, the saved assignments only."""
+        edges = set()
+        for file, people in (speakers if speakers is not None else InteractionsChart.speakers(p)).items():
+            if file not in p.files:
+                continue
+            for person in people:
+                if p.researcher(person) is not None:
+                    edges.add((person, file))
+                elif p.interviewee(person) is not None:
+                    edges.add((file, person))
         linked = {x for e in edges for x in e}
 
         def keep(k):

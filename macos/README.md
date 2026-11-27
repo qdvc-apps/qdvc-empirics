@@ -191,11 +191,12 @@ retrace your steps. The pages of single items are:
 - Click a highlight to focus it. The inspector shows its quote, speaker,
   codes, and for each code an **interpretation memo**: why this is evidence
   for the code (the "Interpretation" entity of Wang 2022, Figure 2).
-- **Double-click a highlight** with open codes (text or PDF) to open the
-  Inductive Coding Chart with those open codes flashing. **Double-click a
-  speaker's name** in the left margin to open the Interactions Chart with
-  that researcher or interviewee flashing. (If the chart is in its own
-  window, that window comes forward instead.)
+- **Double-click a highlight** with open codes (text or PDF), an open-code
+  underline, or a coding stripe or code name in the right margin to open the
+  Inductive Coding Chart with those open codes flashing (on their layer).
+  **Double-click a speaker's name** in the left margin to open the
+  Interactions Chart with that researcher or interviewee flashing. (If the
+  chart is in its own window, that window comes forward instead.)
 - Everything is on Edit › Undo (⌘Z). Changes are saved as you go.
 - The keyboard button in the coding bar lists every key. Go › Next File Not
   Yet Coded (⌥⌘N) and the status menu in the toolbar (Not Started, In
@@ -303,9 +304,12 @@ nothing links to are left out unless you ask for them.
 **Interactions Chart** (Go menu): how researchers and interviewees have
 crossed paths through the empirical files. Researchers on the left,
 empirical files in the middle, interviewees on the right, linked wherever a
-person is assigned to one of a file's speakers (File inspector ›
-Speakers…). It works like the Inductive Coding Chart: click to light up,
-double-click to open, unlinked people and files on request.
+person speaks in a file, as the file shows it: assigned to one of its
+speakers (File inspector › Speakers…), or a speaker whose label is that
+person's name. A person's Speaks In and the Interviewees table's
+Transcripts count the same way. It works like the Inductive Coding Chart:
+click to light up, double-click to open, unlinked people and files on
+request.
 
 Either chart can **open in a new window** (the button in its bar), to keep
 it beside a file while you code. While it is there, its page in the main

@@ -56,28 +56,57 @@ enum KeyWindowRole: Equatable {
 extension AppModel {
     // MARK: Flashing
 
-    /// The open codes of the coded highlight at a point of a file (the
-    /// smallest relevant selection of the active layer there that has any),
-    /// or none. Only inductive layers have open codes.
+    /// The open codes of the coded selection at a point of a file: the
+    /// smallest relevant selection there with any, in the active layer (its
+    /// highlights) or else in another inductive layer shown beside it (its
+    /// underlines). Only inductive layers have open codes.
     func openCodes(file: String, page: Int?, offset: Int) -> [String] {
-        guard let layer = activeLayer, layer.isInductive else { return [] }
-        let hits = (layer.selections[file] ?? []).filter {
-            !$0.irrelevant && $0.segment == nil && $0.contains(page: page, offset: offset)
-                && !(index.codesForSelection[$0.key] ?? []).isEmpty
+        let others = project.layers.filter { $0.key != activeLayerKey && isLayerVisible($0.key) }
+        var layers: [CodingLayer] = []
+        if let active = activeLayer { layers.append(active) }
+        layers += others
+        for layer in layers where layer.isInductive {
+            let hits = (layer.selections[file] ?? []).filter {
+                !$0.irrelevant && $0.segment == nil && $0.contains(page: page, offset: offset)
+                    && !(index.codesForSelection[$0.key] ?? []).isEmpty
+            }
+            if let hit = hits.min(by: { $0.totalLength < $1.totalLength }) {
+                return openCodes(selection: hit.key)
+            }
         }
-        guard let hit = hits.min(by: { $0.totalLength < $1.totalLength }) else { return [] }
-        return (index.codesForSelection[hit.key] ?? []).filter { project.code($0) != nil }.uniqued()
+        return []
     }
 
-    /// Double-click on a highlight: opens the Inductive Coding Chart and
-    /// flashes the highlight's open codes. False (nothing done) where there
-    /// is no coded highlight, so the click selects a word as usual.
+    /// A selection's open codes (none for other selections).
+    func openCodes(selection key: String) -> [String] {
+        (index.codesForSelection[key] ?? []).filter { project.code($0) != nil }.uniqued()
+    }
+
+    /// Double-click on a highlight (or an underline): opens the Inductive
+    /// Coding Chart and flashes the selection's open codes. False (nothing
+    /// done) where there is no coded selection, so the click selects a word
+    /// as usual.
     func flashOpenCodes(file: String, page: Int?, offset: Int) -> Bool {
         let codes = openCodes(file: file, page: page, offset: offset)
         guard !codes.isEmpty else { return false }
         // Not during the click: the view under it may go away.
-        DispatchQueue.main.async { [weak self] in self?.flash(codes, in: .coding) }
+        DispatchQueue.main.async { [weak self] in self?.flashCodes(codes) }
         return true
+    }
+
+    /// Double-click on a coding stripe or a code's name in the right margin.
+    func flashOpenCodes(selection key: String) {
+        let codes = openCodes(selection: key)
+        guard !codes.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in self?.flashCodes(codes) }
+    }
+
+    /// Flashes open codes in the Inductive Coding Chart, which shows one
+    /// inductive layer: theirs, made active if it isn't the chart's already.
+    func flashCodes(_ codes: [String]) {
+        guard let first = codes.first else { return }
+        if let layer = index.layerOf[first], layer != inductiveLayer?.key { setActiveLayer(layer) }
+        flash(codes, in: .coding)
     }
 
     /// Double-click on a speaker's name: opens the Interactions Chart and

@@ -70,17 +70,17 @@ in full. In short:
   file is coded. Right-click for more: edit the text in place (written to
   the full-texts file after you confirm, with every selection adjusted),
   merge adjacent selections, rotate a PDF page (saved in the workspace).
-  Double-click a coded highlight for the Inductive Coding Chart with its open
-  codes flashing, or a speaker's name for the Interactions Chart with that
-  person flashing.
+  Double-click a coded highlight (or an open-code underline, stripe or code
+  name) for the Inductive Coding Chart with its open codes flashing, or a
+  speaker's name for the Interactions Chart with that person flashing.
 - **Code pages** with their evidence and interpretations; protocol pages
   (for reading, with Edit to change the items), a priori code, attribute
   sheet, researcher and interviewee pages; attribute sheet response sheets
   for each researcher.
 - **Reports**: the inductive coding chart from files to open codes to
   theorising codes, the interactions chart (researchers, the files they
-  share with interviewees through speaker assignments, and the
-  interviewees), the attribute sheet report, protocol responses (each
+  share with interviewees, and the interviewees, linked by who speaks in each
+  file: assigned speakers, or speakers whose labels are a person's name), the attribute sheet report, protocol responses (each
   file's summary per item, with the full answer a click away) and protocol
   outcomes (which codes answer which item); the tables copy or save as CSV.
   Either chart opens in a window of its own (Open in New Window); closing

@@ -117,6 +117,29 @@ class StubImportTests(unittest.TestCase):
                            timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_double_clicks_are_counted_by_time_and_distance(self):
+        # Not from a GestureClick's press count, which GtkTextView resets by
+        # claiming every press (gtk4_document.DoubleClick).
+        code = (
+            "from qdvc.gtk4.gtk4_document import DoubleClick\n"
+            "class G:\n"
+            "    def __init__(self, t): self.t = t\n"
+            "    def get_current_event_time(self): return self.t\n"
+            "d = DoubleClick()\n"
+            "assert d.time_ms == 400 and d.distance == 5\n"
+            "assert not d.press(G(1000), 10, 10)\n"
+            "assert d.press(G(1200), 11, 10), 'second press, close in time and place'\n"
+            "assert not d.press(G(1300), 11, 10), 'a third press starts again'\n"
+            "assert not d.press(G(2000), 50, 10)\n"
+            "assert not d.press(G(2100), 80, 10), 'too far'\n"
+            "assert not d.press(G(3000), 80, 10)\n"
+            "assert not d.press(G(3600), 80, 10), 'too slow'\n"
+        )
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.join(ROOT, "tests", "stubs"), ROOT]))
+        r = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT, capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_entry_point_compiles(self):
         import py_compile
         py_compile.compile(os.path.join(ROOT, "qdvc_empirics.py"), doraise=True)

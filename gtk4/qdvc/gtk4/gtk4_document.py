@@ -54,6 +54,31 @@ def _rgba(hexstr: str, alpha: float) -> Gdk.RGBA:
     return c
 
 
+class DoubleClick:
+    """Tells a double-click by its timing and distance, as GTK's settings
+    define them. A GestureClick's own press count can't be trusted where
+    another gesture claims the press: GtkTextView claims every press (to start
+    selecting), which cancels the other gestures on it and resets their
+    count, so it never reaches 2."""
+
+    def __init__(self):
+        settings = Gtk.Settings.get_default()
+        self.time_ms = settings.get_property("gtk-double-click-time") if settings else 400
+        self.distance = settings.get_property("gtk-double-click-distance") if settings else 5
+        self._last = None
+
+    def press(self, gesture, x: float, y: float) -> bool:
+        """Call on every press; True on the second of a double-click."""
+        t = gesture.get_current_event_time()
+        last = self._last
+        if last is not None and 0 <= t - last[0] <= self.time_ms \
+                and abs(x - last[1]) <= self.distance and abs(y - last[2]) <= self.distance:
+            self._last = None
+            return True
+        self._last = (t, x, y)
+        return False
+
+
 def _layout(cr, text: str, size: float = 9, bold: bool = False, width: int = -1, markup: bool = False):
     layout = PangoCairo.create_layout(cr)
     fd = Pango.FontDescription.from_string(f"Sans {'Bold ' if bold else ''}{size}")
@@ -155,6 +180,7 @@ class TextDocView:
         self._sel_handle = 0
         self._tags: dict = {}
         self._stripe_hits: list = []
+        self._label_hits: list = []
         self._bubble_hits: list = []
         self._segment_hits: list = []
         self._speaker_hits: list = []
@@ -186,6 +212,7 @@ class TextDocView:
         self.view.add_controller(click)
         # Double-click on a coded highlight: the Inductive Coding Chart, its
         # open codes flashing. Caught first, so it doesn't also select a word.
+        self._double = DoubleClick()
         double = Gtk.GestureClick(button=1)
         double.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         double.connect("pressed", self._double_clicked)
@@ -367,7 +394,9 @@ class TextDocView:
             self.s.document_clicked(self.file, None, self._u(it))
 
     def _double_clicked(self, gesture, n, x, y) -> None:
-        if n != 2:
+        # Counted here, not from n: the text view's own gesture claims each
+        # press, which resets this gesture's count (DoubleClick).
+        if not self._double.press(gesture, x, y):
             return
         bx, by = self.view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
         ok, it = self.view.get_iter_at_location(bx, by)
@@ -567,6 +596,7 @@ class TextDocView:
     def _draw_right(self, area, cr, width, height) -> None:
         s = self.s
         self._stripe_hits = []
+        self._label_hits = []
         layer = s.active_layer
         if layer is None or not s.config.get("show_stripes"):
             return
@@ -601,16 +631,17 @@ class TextDocView:
                 if x.segment is None:
                     tags = s.tags_of(x.key, layer)
                     if tags:
-                        labels.append((top, tags))
+                        labels.append((top, tags, x.key))
             self._stripe_hits.append((sx - 2, top, sx + 7, bottom, x.key))
         if not s.config.get("show_code_names") or width - stripes_w < 60:
             return
         lx = stripes_w + 4
         avail = int(width - lx - 4)
         next_y = -1e9
-        for top, tags in labels:
+        for top, tags, key in labels:
             ids = " · ".join(s.wid(t.key) for t in tags if s.wid(t.key))
             y = max(top, next_y + 3)
+            label_top = y
             if ids:
                 lay = _layout(cr, ids, 7.5, width=avail)
                 r, g, b = U.readable(tags[0].colour, _dark())
@@ -625,6 +656,7 @@ class TextDocView:
                 cr.move_to(lx, y)
                 PangoCairo.show_layout(cr, lay)
                 y += lay.get_pixel_size()[1]
+            self._label_hits.append((lx - 2, label_top - 2, width, y + 2, key))
             next_y = y
 
     def _left_click(self, gesture, n, x, y) -> None:
@@ -643,8 +675,12 @@ class TextDocView:
                 return
 
     def _right_click(self, gesture, n, x, y) -> None:
-        for x0, y0, x1, y1, key in self._stripe_hits:
+        for x0, y0, x1, y1, key in self._stripe_hits + self._label_hits:
             if x0 <= x <= x1 and y0 <= y <= y1:
+                # Double-click a stripe or a code's name: its open codes in
+                # the Inductive Coding Chart.
+                if n == 2 and self.s.flash_open_codes_of(key):
+                    return
                 self.s.focus_selection(key)
                 return
 
@@ -684,6 +720,7 @@ class PdfPageArea(Gtk.DrawingArea):
         menu = Gtk.GestureClick(button=3)
         menu.connect("pressed", self._menu)
         self.add_controller(menu)
+        self._double = DoubleClick()
         double = Gtk.GestureClick(button=1)
         double.connect("pressed", self._double_click)
         self.add_controller(double)
@@ -828,8 +865,9 @@ class PdfPageArea(Gtk.DrawingArea):
 
     def _double_click(self, g, n, x, y) -> None:
         """Double-click on a coded highlight: the Inductive Coding Chart, its
-        open codes flashing."""
-        if n != 2:
+        open codes flashing. (Counted here, as the drag gesture may claim the
+        press: DoubleClick.)"""
+        if not self._double.press(g, x, y):
             return
         i = self._char_at(x, y, exact=True)
         if i < 0:
@@ -964,6 +1002,8 @@ class PdfMargin(Gtk.DrawingArea):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 if isinstance(key, tuple):
                     self.v.win.edit_protocol_summary(key[2], self.v.file, key[1])
+                elif n == 2 and self.v.s.flash_open_codes_of(key):
+                    pass    # a stripe's open codes, in the Inductive Coding Chart
                 else:
                     self.v.s.focus_selection(key)
                 return

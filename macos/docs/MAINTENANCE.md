@@ -185,11 +185,24 @@ drag-to-reorder (Move Up and Move Down are in its context menu).
   its own window has its own selection (`ChartPage.inOwnWindow`), so the
   main window's inspector doesn't follow it; opening an item from it brings
   the main window forward.
+- Who speaks where (`AppModel.speakersByFile`, `InteractionsChart.speakers`
+  in the core) is what the files show: saved assignments, and speakers found
+  in the text whose labels match a person's name (`TurnDetector.suggest`),
+  which the margin and the File inspector show as that person without
+  anything being saved. The Interactions Chart, Speaks In and the
+  Interviewees table's Transcripts all use it; built from the saved
+  assignments alone, the chart was empty for a project whose speakers were
+  all matched by name.
 - Flashing (`AppModel.flash`, `ChartFlash`): a double-click on a coded
-  highlight (`CodingNSTextView.mouseDown`, `CodingPDFView.mouseDown`, only
-  when the click is on a character of a highlight with open codes, so
-  other double-clicks still select a word) or on a speaker's name
-  (`SpeakerLabel`) asks the chart to flash; the chart takes the request
+  selection, a highlight or an underline of another inductive layer shown
+  (`CodingNSTextView.mouseDown`, `CodingPDFView.mouseDown`, only when the
+  click is on a character of a selection with open codes, so other
+  double-clicks still select a word; and, should the text view take the
+  double-click itself, `textViewDidChangeSelection` when the current event
+  is a double-click), on a coding stripe or code name (`StripeMargin`,
+  `CodeNameMargin`), or on a speaker's name (`SpeakerLabel`) asks the chart
+  to flash (`flashCodes` first makes the codes' layer the chart's, as Show
+  Code does); the chart takes the request
   (`consumeFlash`), lets in unlinked items if one is asked for, selects the
   first, scrolls to it (through placed, not offset, anchors: a view moved
   with `.offset` keeps its old frame, and `scrollTo` would go there) and
@@ -346,8 +359,9 @@ Nothing may touch the network:
 - The Inductive Coding Chart puts theorising codes by level, links files to open codes and
   codes to the theorising codes they are evidence for (also across columns),
   leaves out unlinked items unless asked; the Interactions Chart links
-  researchers to files and files to interviewees through speaker
-  assignments only (none for deleted people or files), and leaves out
+  researchers to files and files to interviewees through who speaks in each
+  file (assigned, or matched by name unless marked not a speaker; an
+  assignment wins over a name; none for deleted people or files), and leaves out
   unlinked people and files unless asked; the Attribute Sheet Report lists sheets
   and unanswered items, and its CSV quotes fields properly.
 - Editing a text file's text moves the selections after the edit, gives

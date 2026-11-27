@@ -613,10 +613,11 @@ struct ConsentStatus: View {
 
 extension AppModel {
     /// Files where an interviewee (or researcher) is an assigned speaker.
+    /// The files a person speaks in, as the files show it (saved or
+    /// matched by name: `speakersByFile`).
     func transcripts(of person: String) -> [EmpiricalFile] {
-        project.speakerMaps.values
-            .filter { m in m.assignments.contains { $0.person == person } }
-            .compactMap { project.files[$0.fileKey] }
+        speakersByFile()
+            .compactMap { file, people in people.contains(person) ? project.files[file] : nil }
             .sorted { $0.sortID.localizedStandardCompare($1.sortID) == .orderedAscending }
     }
 

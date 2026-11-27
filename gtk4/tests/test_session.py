@@ -16,6 +16,7 @@ sys.path.insert(0, str(GTK4))
 from qdvc import workspace as W  # noqa: E402
 from qdvc.config import Config  # noqa: E402
 from qdvc.records import CodeKind, FileKind, ProtocolPart, TextSpan  # noqa: E402
+from qdvc.reports import InteractionsChart  # noqa: E402
 from qdvc.session import Session  # noqa: E402
 from qdvc import u16  # noqa: E402
 
@@ -198,9 +199,25 @@ class ChartAndTabTests(Base):
         self.assertEqual(s.open_codes_at(f, None, free), [])
         self.assertFalse(s.flash_open_codes_at(f, None, free))
         self.assertEqual(s.page, page)
-        # No open codes on a deductive layer.
+
+    def test_underlines_and_margin_flash_too_switching_the_chart_layer(self):
+        s = self.s
+        f, x = self.coded_selection()
+        inductive = s.active_layer_key
+        span = x.spans[0]
+        # On a deductive layer, the inductive layer's open codes are underlines.
         s.set_active_layer(s.project.deductive_layers[0].key)
-        self.assertEqual(s.open_codes_at(f, None, 0), [])
+        s.set_layer_visible(inductive, True)
+        self.assertEqual(set(s.open_codes_at(f, span.page, span.start)), set(s.index.codes_for_selection[x.key]))
+        s.set_layer_visible(inductive, False)
+        self.assertEqual(s.open_codes_at(f, span.page, span.start), [])
+        # A stripe or a code's name: the selection's open codes, in a chart of
+        # their layer (made active only if the chart showed another).
+        self.assertTrue(s.flash_open_codes_of(x.key))
+        self.assertEqual(s.inductive_layer.key, inductive)     # the chart shows their layer
+        self.assertEqual(s.page, "codingChart")
+        self.assertEqual(set(s.take_flash("codingChart").keys), set(s.index.codes_for_selection[x.key]))
+        self.assertFalse(s.flash_open_codes_of("s-0000dead"))
 
     def test_double_click_on_speaker_flashes_the_person(self):
         s = self.s
@@ -209,6 +226,21 @@ class ChartAndTabTests(Base):
         self.assertEqual(s.take_flash("interactionsChart").keys, ["r-a11ce000"])
         self.assertFalse(s.flash_person("r-0000dead"))
         self.assertFalse(s.flash_person(None))
+
+    def test_speakers_matched_by_name_count_without_saved_assignments(self):
+        # As the margin and the file inspector show them: a speaker whose label
+        # is a person's name is that person, saved or not.
+        s = self.s
+        del s.project.speaker_maps["f-1e7e0001"]
+        speakers = s.speakers_by_file()
+        self.assertEqual(speakers["f-1e7e0001"], {"r-a11ce000", "i-05a17400"})
+        self.assertIn("f-1e7e0001", s.transcripts_of("i-05a17400"))
+        chart = InteractionsChart.make(s.project, speakers=speakers)
+        self.assertIn(("r-a11ce000", "f-1e7e0001"), chart.edges)
+        self.assertIn(("f-1e7e0001", "i-05a17400"), chart.edges)
+        # With the Interlocutor layer off, only what is saved.
+        s.project.settings.interlocutor_layer = False
+        self.assertNotIn("f-1e7e0001", s.speakers_by_file())
 
     def test_popped_out_chart_takes_the_flash_without_changing_page(self):
         s = self.s

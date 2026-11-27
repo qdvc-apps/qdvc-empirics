@@ -265,7 +265,8 @@ class ChartPage(ReportPage):
 
     def make(self) -> CodingChart:
         if self.chart == "interactionsChart":
-            return InteractionsChart.make(self.s.project, self.include)
+            # Speakers as the files show them, matched by name or saved.
+            return InteractionsChart.make(self.s.project, self.include, self.s.speakers_by_file())
         layer = self.s.inductive_layer
         return CodingChart.make(self.s.project, layer.key, self.include) if layer else CodingChart()
 

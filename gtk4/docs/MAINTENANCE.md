@@ -131,13 +131,25 @@ so it is tested without GTK (`ChartAndTabTests`):
   `MainWindow.chart_window_closed`, which pops the chart back in. Closing the
   main window or the project closes the charts' windows (`destroy()`, which
   doesn't emit `close-request`).
+- `Session.speakers_by_file` (`InteractionsChart.speakers` in the core):
+  who speaks in each file as the files show it, saved or matched by name.
+  The Interactions Chart, a person's Transcripts and the Interviewees
+  table's Transcripts column use it.
 - `Session.flash_open_codes_at` (double-click on a character of a coded
-  highlight: a capture-phase click gesture on the text view, claimed only
-  then, so other double-clicks still select a word; a click gesture on a PDF
-  page) and `flash_person` (double-click on a speaker's name, from the hit
-  boxes `_draw_left` records) call `flash_chart`, which shows the chart's
-  page (or presents its window) and emits `flash`; the chart takes the
-  request with `take_flash` when it is built or told.
+  selection, highlighted or underlined: a capture-phase click gesture on the
+  text view, claimed only then, so other double-clicks still select a word;
+  a click gesture on a PDF page), `flash_open_codes_of` (double-click on a
+  stripe or code name, from `_stripe_hits` and `_label_hits`) and
+  `flash_person` (double-click on a speaker's name, from the hit boxes
+  `_draw_left` records) call `flash_chart` (through `flash_codes`, which
+  makes the codes' layer the chart's), which shows the chart's page (or
+  presents its window) and emits `flash`; the chart takes the request with
+  `take_flash` when it is built or told.
+- Double-clicks on the text view and PDF pages are counted by
+  `gtk4_document.DoubleClick` (GTK's double-click time and distance), not
+  from the gesture's `n_press`: GtkTextView's own click gesture claims every
+  press, which cancels the other gestures on the view and resets their
+  count, so `n_press` never reached 2 there.
 - Ctrl+W (`win.close`) in the main window calls
   `Session.close_working_area_tab`: the item on show leaves the Working
   Area and its neighbour shows. It no longer closes the main window (the

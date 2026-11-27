@@ -594,6 +594,31 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(len(everything.columns[2]), 3)
         self.assertEqual(everything.unlinked, 0)
 
+    def test_interactions_chart_counts_speakers_matched_by_name(self):
+        from qdvc import interlocutors as TD
+        p = Project.new("Suggested")
+        f1 = p.add_file("a.txt", FileKind.TEXT, title="Interview A")
+        f2 = p.add_file("b.txt", FileKind.TEXT, title="Interview B")
+        p.researchers = [Researcher("r-00000001", "Alice", "Bob")]
+        p.interviewees = [Interviewee("i-00000001", "John", "Smith"), Interviewee("i-00000002", "Priya", "Natarajan")]
+        p.speaker_maps[f2] = SpeakerMap(f2, [SpeakerAssignment("John Smith", "i-00000002")],
+                                        ignored=[TD.normalise("Alice Bob")])
+
+        def found(label):
+            return TD.SpeakerCandidate(label, TD.normalise(label), 3, True)
+        candidates = {f1: [found("Alice Bob"), found("John Smith"), found("Unknown Person")],
+                      f2: [found("Alice Bob"), found("John Smith")]}
+        speakers = InteractionsChart.speakers(p, candidates)
+        self.assertEqual(speakers[f1], {"r-00000001", "i-00000001"})
+        self.assertEqual(speakers[f2], {"i-00000002"})
+        chart = InteractionsChart.make(p, speakers=speakers)
+        self.assertEqual(chart.columns[0], ["r-00000001"])
+        self.assertEqual(set(chart.columns[2]), {"i-00000001", "i-00000002"})
+        self.assertIn(("r-00000001", f1), chart.edges)
+        self.assertNotIn(("r-00000001", f2), chart.edges)
+        self.assertIn((f2, "i-00000002"), chart.edges)
+        self.assertEqual(InteractionsChart.make(p).edges, [(f2, "i-00000002")])
+
     def test_attribute_sheet_report_and_csv(self):
         p = Project.new("Report")
         f1 = p.add_file("a.txt", FileKind.TEXT, title="Alpha")

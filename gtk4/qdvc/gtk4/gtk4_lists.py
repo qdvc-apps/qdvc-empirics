@@ -333,11 +333,11 @@ class ListPage:
         return rows
 
     def _transcripts(self) -> dict:
-        """Person key -> files whose speakers are mapped to them."""
+        """Person key -> files they speak in (saved, or matched by name)."""
         out: dict = {}
-        for f, m in self.s.project.speaker_maps.items():
-            for a in m.assignments:
-                out.setdefault(a.person, set()).add(f)
+        for f, people in self.s.speakers_by_file().items():
+            for person in people:
+                out.setdefault(person, set()).add(f)
         return out
 
     def refresh(self) -> None:

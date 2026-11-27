@@ -638,6 +638,38 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(all.unlinked, 0)
     }
 
+    func testInteractionsChartCountsSpeakersMatchedByName() throws {
+        // Speakers the app shows as people without a saved assignment (their
+        // label matches a name) link them too; "not a speaker" doesn't.
+        var p = Project.new(title: "Suggested")
+        let f1 = p.addFile(path: "a.txt", kind: .text, title: "Interview A")
+        let f2 = p.addFile(path: "b.txt", kind: .text, title: "Interview B")
+        p.researchers = [Researcher(key: "r-00000001", firstName: "Alice", lastName: "Bob")]
+        p.interviewees = [Interviewee(key: "i-00000001", firstName: "John", lastName: "Smith"),
+                          Interviewee(key: "i-00000002", firstName: "Priya", lastName: "Natarajan")]
+        // In b.txt, "John Smith" is saved as Priya (assignments win), and
+        // "Alice Bob" was marked not a speaker.
+        p.speakerMaps[f2] = SpeakerMap(fileKey: f2, assignments: [SpeakerAssignment(label: "John Smith", person: "i-00000002")],
+                                       ignored: [TurnDetector.normalise("Alice Bob")])
+        func found(_ label: String) -> SpeakerCandidate {
+            SpeakerCandidate(label: label, speaker: TurnDetector.normalise(label), count: 3, withColon: true)
+        }
+        let candidates = [f1: [found("Alice Bob"), found("John Smith"), found("Unknown Person")],
+                          f2: [found("Alice Bob"), found("John Smith")]]
+        let speakers = InteractionsChart.speakers(p, candidates: candidates)
+        XCTAssertEqual(speakers[f1], ["r-00000001", "i-00000001"])
+        XCTAssertEqual(speakers[f2], ["i-00000002"])
+
+        let chart = InteractionsChart.make(p, speakers: speakers)
+        XCTAssertEqual(chart.columns[0], ["r-00000001"])
+        XCTAssertEqual(Set(chart.columns[2]), ["i-00000001", "i-00000002"])
+        XCTAssertTrue(chart.edges.contains(CodingChart.Edge(from: "r-00000001", to: f1)))
+        XCTAssertFalse(chart.edges.contains(CodingChart.Edge(from: "r-00000001", to: f2)))
+        XCTAssertTrue(chart.edges.contains(CodingChart.Edge(from: f2, to: "i-00000002")))
+        // Without candidates, only what is saved.
+        XCTAssertEqual(InteractionsChart.make(p).edges, [CodingChart.Edge(from: f2, to: "i-00000002")])
+    }
+
     func testAttributeSheetReportRowsAndCSV() throws {
         var p = Project.new(title: "Report")
         let f1 = p.addFile(path: "a.txt", kind: .text, title: "Alpha")

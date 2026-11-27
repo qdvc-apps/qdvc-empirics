@@ -476,7 +476,9 @@ struct StripeMargin: View {
                 Ribbon(color: Color(nsColor: m.color), focused: m.focused, dashed: m.dashed, height: max(6, m.height))
                     .padding(.horizontal, 3)
                     .contentShape(Rectangle())
-                    .onTapGesture { model.focusSelection(m.target) }
+                    // Double-click: its open codes in the Inductive Coding Chart.
+                    .onTapGesture(count: 2) { model.flashOpenCodes(selection: m.target) }
+                    .simultaneousGesture(TapGesture().onEnded { model.focusSelection(m.target) })
                     .help(m.text)
                     .offset(x: 8 + CGFloat(m.lane) * 9, y: m.y)
             }
@@ -628,7 +630,9 @@ struct CodeNameMargin: View {
                         .padding(-3)
                 )
                 .contentShape(Rectangle())
-                .onTapGesture { model.focusSelection(p.mark.target) }
+                // Double-click: these open codes in the Inductive Coding Chart.
+                .onTapGesture(count: 2) { model.flashOpenCodes(selection: p.mark.target) }
+                .simultaneousGesture(TapGesture().onEnded { model.focusSelection(p.mark.target) })
                 .help(p.mark.text)
                 .offset(x: 6, y: p.y)
             }
@@ -1280,6 +1284,18 @@ struct CodingTextView: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !programmatic, let tv = notification.object as? NSTextView else { return }
             let range = tv.selectedRange()
+            // A double-click the text view took itself, selecting a word: if
+            // it was on a coded selection, it shows the open codes in the
+            // chart instead. (CodingNSTextView.mouseDown is the first way in;
+            // this catches a double-click that didn't come through it.)
+            if range.length > 0, let event = NSApp.currentEvent, event.type == .leftMouseDown,
+               event.clickCount == 2, event.window === tv.window,
+               let parent, parent.onDoubleClick(range.location) {
+                programmatic = true
+                tv.setSelectedRange(NSRange(location: range.location, length: 0))
+                programmatic = false
+                return
+            }
             let spans = range.length > 0 ? [TextSpan(start: range.location, length: range.length)] : []
             // Defer: SwiftUI state must not change during a view update.
             DispatchQueue.main.async { [weak self] in

@@ -33,6 +33,7 @@ from . import textfold, u16
 from . import workspace as W
 from .config import Config, MARGIN_WIDTHS
 from .model import Project, ProjectIndex
+from .reports import InteractionsChart
 from .records import (
     CodeKind, CodingStatus, FileKind, Keys, LayerComponent, LayerKind, ProtocolPart, ProtocolSegment,
     Researcher, ResponseID, RuleError, SpeakerMap,
@@ -864,31 +865,51 @@ class Session:
     # Charts: flashing items, windows of their own ------------------------------------------
 
     def open_codes_at(self, file: str, page: Optional[int], offset: int) -> list:
-        """The open codes of the coded highlight at a point of a file (the
-        smallest relevant selection of the active layer there that has any),
-        or none. Only inductive layers have open codes."""
-        layer = self.active_layer
-        if layer is None or layer.kind is not LayerKind.INDUCTIVE:
-            return []
-        hits = [x for x in layer.selections.get(file, [])
-                if not x.irrelevant and x.segment is None and x.contains(page, offset)
-                and self.index.codes_for_selection.get(x.key)]
-        if not hits:
-            return []
-        hit = min(hits, key=lambda x: x.total_length)
+        """The open codes of the coded selection at a point of a file: the
+        smallest relevant selection there with any, in the active layer (its
+        highlights) or else in another inductive layer shown beside it (its
+        underlines). Only inductive layers have open codes."""
+        active = self.active_layer
+        layers = ([active] if active is not None else []) + [
+            l for l in self.project.layers if l.key != self.active_layer_key and self.is_layer_visible(l.key)]
+        for layer in layers:
+            if layer.kind is not LayerKind.INDUCTIVE:
+                continue
+            hits = [x for x in layer.selections.get(file, [])
+                    if not x.irrelevant and x.segment is None and x.contains(page, offset)
+                    and self.index.codes_for_selection.get(x.key)]
+            if hits:
+                return self.open_codes_of(min(hits, key=lambda x: x.total_length).key)
+        return []
+
+    def open_codes_of(self, selection: str) -> list:
+        """A selection's open codes (none for other selections)."""
         out = []
-        for k in self.index.codes_for_selection.get(hit.key, []):
+        for k in self.index.codes_for_selection.get(selection, []):
             if self.project.code(k) is not None and k not in out:
                 out.append(k)
         return out
 
     def flash_open_codes_at(self, file: str, page: Optional[int], offset: int) -> bool:
-        """A double-click on a highlight: shows the Inductive Coding Chart and
-        flashes the highlight's open codes. False (nothing done) where there
-        is no coded highlight, so the click selects a word as usual."""
-        codes = self.open_codes_at(file, page, offset)
+        """A double-click on a highlight (or an underline): shows the Inductive
+        Coding Chart and flashes the selection's open codes. False (nothing
+        done) where there is no coded selection, so the click selects a word as
+        usual."""
+        return self.flash_codes(self.open_codes_at(file, page, offset))
+
+    def flash_open_codes_of(self, selection: str) -> bool:
+        """A double-click on a coding stripe or a code's name in the margin."""
+        return self.flash_codes(self.open_codes_of(selection))
+
+    def flash_codes(self, codes: list) -> bool:
+        """Flashes open codes in the Inductive Coding Chart, which shows one
+        inductive layer: theirs, made active if it isn't the chart's already."""
         if not codes:
             return False
+        layer = self.index.layer_of.get(codes[0])
+        current = self.inductive_layer
+        if layer and (current is None or current.key != layer):
+            self.set_active_layer(layer)
         self.flash_chart("codingChart", codes)
         return True
 
@@ -1173,6 +1194,25 @@ class Session:
             if p:
                 return p
         return TD.suggest(label, self.project.researchers, self.project.interviewees)
+
+    def speakers_by_file(self) -> dict:
+        """Who speaks in each file (file → set of people), as the margins and
+        the file inspector show it: saved assignments, and speakers found in
+        the text whose labels match a person's name. For the Interactions
+        Chart and each person's transcripts. Reads the text files once (then
+        cached)."""
+        candidates = {}
+        if self.project.settings.interlocutor_layer:
+            for f in self.project.files.values():
+                if f.kind.is_text:
+                    candidates[f.key] = self.speaker_candidates(f.key)
+        return InteractionsChart.speakers(self.project, candidates)
+
+    def transcripts_of(self, person: str) -> list:
+        """The files a person speaks in (``speakers_by_file``), by title."""
+        p = self.project
+        return sorted((f for f, people in self.speakers_by_file().items() if person in people and f in p.files),
+                      key=lambda k: textfold.standard_key(p.files[k].display_title))
 
     def speaker_name(self, label: str, file: str) -> str:
         p = self.person_for_speaker(label, file)

@@ -493,8 +493,7 @@ class PersonPage(Page):
             row.add_suffix(c)
             cg.add(row)
             self.body.append(cg)
-        transcripts = sorted({f for f, m in p.speaker_maps.items() if any(a.person == self.key for a in m.assignments)
-                              and f in p.files}, key=lambda k: p.files[k].display_title)
+        transcripts = s.transcripts_of(self.key)    # saved, or matched by name
         tg = w.preferences_group("Transcripts", "Where they speak (from the speakers of each transcript).")
         for f in transcripts:
             row = Adw.ActionRow(title=w.esc(p.files[f].display_title), subtitle=w.esc(s.wid(f)), activatable=True)

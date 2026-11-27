@@ -189,20 +189,52 @@ public struct CodingChart: Equatable {
 
 /// How researchers and interviewees have crossed paths through the
 /// empirical files: researchers on the left, files in the middle,
-/// interviewees on the right. A person is linked to a file when they are
-/// assigned to one of its speakers (the Interlocutor layer), nothing else.
-/// It has the Inductive Coding Chart's shape (columns, edges from left to
-/// right, what was left out), so it is drawn, lit up and ordered the same
-/// way.
+/// interviewees on the right. A person is linked to a file when they speak
+/// in it (the Interlocutor layer), nothing else: as the app shows the
+/// speakers, from `speakers(_:candidates:)`. It has the Inductive Coding
+/// Chart's shape (columns, edges from left to right, what was left out), so
+/// it is drawn, lit up and ordered the same way.
 public enum InteractionsChart {
-    public static func make(_ p: Project, includeUnlinked: Bool = false) -> CodingChart {
-        var edges = Set<CodingChart.Edge>()
+    /// Who speaks in each file, as the app shows it (a file's inspector, its
+    /// margin): each speaker assigned to a person, and each speaker found in
+    /// the text (`candidates`, from `TurnDetector.candidates`) that isn't
+    /// assigned or marked not a speaker but whose label matches a person's
+    /// name (`TurnDetector.suggest`). Saved assignments count whether or not
+    /// the speaker is found in the text. Deleted people and files are left out.
+    public static func speakers(_ p: Project, candidates: [String: [SpeakerCandidate]] = [:]) -> [String: Set<String>] {
+        var result: [String: Set<String>] = [:]
+        func add(_ person: String, _ file: String) {
+            guard p.researcher(person) != nil || p.interviewee(person) != nil else { return }
+            result[file, default: []].insert(person)
+        }
         for map in p.speakerMaps.values where p.files[map.fileKey] != nil {
-            for a in map.assignments {
-                if p.researcher(a.person) != nil {
-                    edges.insert(CodingChart.Edge(from: a.person, to: map.fileKey))
-                } else if p.interviewee(a.person) != nil {
-                    edges.insert(CodingChart.Edge(from: map.fileKey, to: a.person))
+            for a in map.assignments { add(a.person, map.fileKey) }
+        }
+        for (file, found) in candidates where p.files[file] != nil {
+            let map = p.speakerMaps[file]
+            for c in found {
+                let n = TurnDetector.normalise(c.label)
+                if map?.ignored.contains(where: { TurnDetector.normalise($0) == n }) == true { continue }
+                if map?.person(for: c.label) != nil { continue }   // assigned: counted above
+                if let person = TurnDetector.suggest(c.label, researchers: p.researchers, interviewees: p.interviewees) {
+                    add(person, file)
+                }
+            }
+        }
+        return result
+    }
+
+    /// The chart. `speakers` is who speaks in each file
+    /// (`speakers(_:candidates:)`); without it, the saved assignments only.
+    public static func make(_ p: Project, speakers: [String: Set<String>]? = nil,
+                            includeUnlinked: Bool = false) -> CodingChart {
+        var edges = Set<CodingChart.Edge>()
+        for (file, people) in speakers ?? Self.speakers(p) where p.files[file] != nil {
+            for person in people {
+                if p.researcher(person) != nil {
+                    edges.insert(CodingChart.Edge(from: person, to: file))
+                } else if p.interviewee(person) != nil {
+                    edges.insert(CodingChart.Edge(from: file, to: person))
                 }
             }
         }
