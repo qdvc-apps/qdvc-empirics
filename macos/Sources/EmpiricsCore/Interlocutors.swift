@@ -47,6 +47,10 @@ public struct SpeakerCandidate: Equatable {
 ///     JS: Well, I think…        a name and colon starting the line
 ///     [00:01:23] Alice Bob:     a timestamp first
 ///     **John Smith:**           Markdown emphasis
+///     Alice Bob  0:12           a time after the name (Otter, Zoom)
+///     Participant 5 (nurse):    a closing bracket
+///     Tom Jones Jr.:            a suffix or initial with a full stop
+///     Facilitator/Note-taker:   a slash
 ///
 /// A header is a line of one to five words that starts with a letter, has
 /// no sentence punctuation at the end, and is at most 48 characters. Labels
@@ -54,6 +58,25 @@ public struct SpeakerCandidate: Equatable {
 public enum TurnDetector {
     static let maxWords = 5
     static let maxLength = 48
+    /// Name suffixes that end in a full stop: "Tom Jones Jr."
+    static let suffixes: Set<String> = ["jr.", "sr.", "jnr.", "snr.", "phd.", "md.", "esq."]
+    /// Lowercase words that can sit inside a name ("Ana de la Cruz").
+    static let particles: Set<String> = ["de", "del", "della", "der", "den", "di", "da", "dos", "das", "du", "la", "le",
+                                         "van", "von", "ter", "bin", "binti", "al", "el", "y", "e"]
+    /// Labels with a colon that aren't people: a label seen only once is
+    /// never taken for a speaker if it is one of these (one seen twice still is).
+    static let notSpeakers: Set<String> = [
+        "note", "notes", "nb", "n.b.", "ps", "p.s.", "question", "questions", "answer", "q", "a", "summary", "comment",
+        "comments", "topic", "time", "date", "location", "place", "re", "subject", "example", "update", "tip", "warning",
+        "important", "edit", "source", "transcript", "recording", "interview", "duration", "participants", "attendees",
+        "present", "absent", "agenda", "action", "actions", "title", "author", "project", "context", "background",
+        "reminder", "todo", "quote", "definition", "observation", "observations", "memo", "setting", "purpose", "aim",
+        "aims", "goal", "goals", "outcome", "outcomes", "result", "results", "conclusion", "conclusions", "total",
+        "translation", "original", "link", "url", "email", "phone", "address", "age", "gender", "occupation", "role",
+        "yes", "no", "ok", "okay", "well", "so", "and", "but", "right", "sure", "thanks", "um", "uh", "hmm", "oh",
+        "yeah", "also", "then", "now", "first", "second", "third", "finally", "however", "anyway", "basically",
+        "actually", "like", "please", "hello", "hi", "bye", "sorry",
+    ]
 
     /// The label in comparable form: lowercased, spaces collapsed, no colon
     /// or emphasis marks.
@@ -70,10 +93,22 @@ public enum TurnDetector {
         var colon: Bool
         /// Offset (UTF-16, within the line) of text following "Name:", if any.
         var inlineStart: Int?
+        /// A time after the name: "Alice Bob  0:12".
+        var timed = false
     }
 
     /// Reads one line (without its newline) as a header, if it can be one.
     static func header(_ line: String) -> HeaderLine? {
+        // "Alice Bob  0:12" (Otter, Zoom): the name, a time, and the turn below.
+        let ns = line as NSString
+        if let m = trailingTime.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+           let h = headerAt(ns.substring(to: m.range.location)), h.inlineStart == nil {
+            return HeaderLine(label: h.label, colon: h.colon, inlineStart: nil, timed: true)
+        }
+        return headerAt(line)
+    }
+
+    static func headerAt(_ line: String) -> HeaderLine? {
         let ns = line as NSString
         var i = 0
         let n = ns.length
@@ -101,15 +136,13 @@ public enum TurnDetector {
         guard isName(name) else { return nil }
         var inline: Int?
         if let colonAt {
+            // "at 10:30" is a time, not a header ("Speaker 6: 2 things" is one).
+            if colonAt + 1 < n, let next = UnicodeScalar(ns.character(at: colonAt + 1)),
+               CharacterSet.decimalDigits.contains(next), name.last.map({ $0.isNumber }) == true { return nil }
             var k = colonAt + 1
             while k < n, ns.character(at: k) == 42 || ns.character(at: k) == 95 { k += 1 }   // "**Name:**"
             while k < n, CharacterSet.whitespaces.contains(UnicodeScalar(ns.character(at: k)) ?? " ") { k += 1 }
-            if k < n {
-                // "Name: text". A timestamp-like "10:30" is not a header.
-                if let first = UnicodeScalar(ns.character(at: k)), CharacterSet.decimalDigits.contains(first),
-                   name.last.map({ $0.isNumber }) == true { return nil }
-                inline = k
-            }
+            if k < n { inline = k }   // "Name: text"
         }
         return HeaderLine(label: name, colon: colonAt != nil, inlineStart: inline)
     }
@@ -119,16 +152,42 @@ public enum TurnDetector {
         try! NSRegularExpression(pattern: #"[\[\(]?\d{1,2}:\d{2}(:\d{2})?(\.\d+)?[\]\)]?\s*[-–]?"#)
     }()
 
+    /// A time after the name, at the end of the line: "Alice Bob  0:12".
+    static let trailingTime: NSRegularExpression = {
+        // swiftlint:disable:next force_try
+        try! NSRegularExpression(pattern: #"\s+[\[\(]?\d{1,2}:\d{2}(:\d{2})?(\.\d+)?[\]\)]?\s*$"#)
+    }()
+
     static func isName(_ name: String) -> Bool {
         guard !name.isEmpty, name.count <= maxLength, let first = name.first, first.isLetter else { return false }
-        if let last = name.last, ".?!,;…\"”'’)".contains(last) {
-            // "Dr." or "J." as the only word is not a name either.
-            return false
-        }
         let words = name.split(whereSeparator: { $0.isWhitespace })
         guard (1...maxWords).contains(words.count) else { return false }
+        if let last = name.last, ".?!,;…\"”'’)".contains(last) {
+            // Except a closing bracket ("Participant 5 (nurse)") or a suffix
+            // or initial after a name ("Tom Jones Jr.", "John F."): "Dr." or
+            // "J." alone is not a name, nor is a sentence.
+            let bracket = last == ")" && name.contains("(")
+            var stop = false
+            if last == ".", words.count >= 2, let w = words.last {
+                stop = suffixes.contains(w.lowercased()) || (w.count == 2 && w.first?.isUppercase == true)
+            }
+            guard bracket || stop else { return false }
+        }
         for w in words {
-            guard w.allSatisfy({ $0.isLetter || $0.isNumber || "'’-.()#".contains($0) }) else { return false }
+            guard w.allSatisfy({ $0.isLetter || $0.isNumber || "'’-.()#/".contains($0) }) else { return false }
+        }
+        return true
+    }
+
+    /// A label's words are capitalised (or numbers, or name particles after
+    /// the first) and it isn't one of `notSpeakers`: for a label seen once.
+    public static func looksLikeAPerson(_ label: String) -> Bool {
+        let words = label.split(whereSeparator: { $0.isWhitespace })
+        guard !words.isEmpty, !notSpeakers.contains(normalise(label)) else { return false }
+        for (i, w) in words.enumerated() {
+            guard let c = w.drop(while: { $0 == "(" }).first else { return false }
+            if c.isUppercase || c.isWholeNumber || (i > 0 && particles.contains(w.lowercased())) { continue }
+            return false
         }
         return true
     }
@@ -152,11 +211,15 @@ public enum TurnDetector {
 
     /// Labels that look like speaker headers. A label counts if it appears
     /// as a header at least twice, or at least once alone on its line with a
-    /// colon ("John Smith:").
+    /// colon ("John Smith:"). A label seen once in a header written the way
+    /// at least two of those are written ("Name: text", or "Name  0:12")
+    /// counts too, if it looks like a person's (`looksLikeAPerson`):
+    /// someone who speaks only once.
     public static func candidates(in text: String) -> [SpeakerCandidate] {
         var order: [String] = []
         var found: [String: SpeakerCandidate] = [:]
         var standaloneColon: Set<String> = []
+        var forms: [String: Set<String>] = [:]
         for (line, _) in lines(text) {
             guard let h = header(line) else { continue }
             // Plain sentences without a colon ("Okay") must stand alone.
@@ -170,11 +233,21 @@ public enum TurnDetector {
             found[key]!.count += 1
             if h.colon { found[key]!.withColon = true }
             if h.colon && h.inlineStart == nil { standaloneColon.insert(key) }
+            if h.timed {
+                forms[key, default: []].insert("timed")
+            } else if h.inlineStart != nil {
+                forms[key, default: []].insert("inline")
+            }
         }
-        return order.compactMap { k in
-            guard let c = found[k], c.count >= 2 || standaloneColon.contains(k) else { return nil }
-            return c
-        }
+        let confirmed = Set(order.filter { (found[$0]?.count ?? 0) >= 2 || standaloneColon.contains($0) })
+        let established = Set(["inline", "timed"].filter { form in
+            confirmed.filter { forms[$0]?.contains(form) == true }.count >= 2
+        })
+        let once = Set(order.filter { k in
+            !confirmed.contains(k) && !(forms[k] ?? []).isDisjoint(with: established)
+                && looksLikeAPerson(found[k]?.label ?? "")
+        })
+        return order.compactMap { k in confirmed.contains(k) || once.contains(k) ? found[k] : nil }
     }
 
     /// The turns in `text`, for the given speakers (normalised labels). A

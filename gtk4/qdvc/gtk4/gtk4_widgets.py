@@ -27,6 +27,9 @@ CSS = """
 .palette { padding: 6px; background-color: @popover_bg_color; color: @popover_fg_color;
            box-shadow: 0 1px 3px 1px alpha(black, 0.12), 0 2px 14px 3px alpha(black, 0.10); }
 .palette-row { padding: 4px 6px; border-radius: 6px; }
+.code-hints { padding: 4px; background-color: alpha(@popover_bg_color, 0.94); color: @popover_fg_color;
+              box-shadow: 0 1px 3px 1px alpha(black, 0.10); }
+.code-hints button { padding: 1px 6px; min-height: 22px; }
 .quote { padding: 8px 10px; border-radius: 8px; background: alpha(currentColor, 0.05); }
 .lost { color: @warning_color; }
 .sidebar-progress { padding: 6px 12px 10px 12px; }

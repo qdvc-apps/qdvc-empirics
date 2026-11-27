@@ -140,6 +140,25 @@ class StubImportTests(unittest.TestCase):
                            timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_chart_widths_survive_the_preferences_file(self):
+        # It gives numbers inside a mapping back as text (gtk4_reports.chart_widths).
+        tmp = tempfile.mkdtemp(prefix="empirics-widths-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        code = (
+            "from pathlib import Path\n"
+            "from qdvc.config import Config\n"
+            "from qdvc.gtk4.gtk4_reports import chart_widths\n"
+            f"p = Path({tmp!r}) / 'config.yml'\n"
+            "Config(p).set('chart_widths', {'codingChart': [0, 300, 180]})\n"
+            "c = Config(p)\n"
+            "assert chart_widths(c, 'codingChart') == [0, 300, 180], chart_widths(c, 'codingChart')\n"
+            "assert chart_widths(c, 'interactionsChart') == []\n"
+        )
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.join(ROOT, "tests", "stubs"), ROOT]))
+        r = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT, capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_entry_point_compiles(self):
         import py_compile
         py_compile.compile(os.path.join(ROOT, "qdvc_empirics.py"), doraise=True)

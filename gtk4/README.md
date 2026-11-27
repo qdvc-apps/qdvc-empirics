@@ -73,6 +73,11 @@ in full. In short:
   Double-click a coded highlight (or an open-code underline, stripe or code
   name) for the Inductive Coding Chart with its open codes flashing, or a
   speaker's name for the Interactions Chart with that person flashing.
+  Ctrl+F finds text in the file (as you type, ignoring case and accents;
+  Return or Ctrl+G for the next match, Shift+Return or Ctrl+Shift+G for the
+  previous). On an inductive layer, the top-right and bottom-right corners
+  name up to three open codes above and below what is on screen, then "and
+  N more"; click one to go there.
 - **Code pages** with their evidence and interpretations; protocol pages
   (for reading, with Edit to change the items), a priori code, attribute
   sheet, researcher and interviewee pages; attribute sheet response sheets
@@ -84,10 +89,11 @@ in full. In short:
   file's summary per item, with the full answer a click away) and protocol
   outcomes (which codes answer which item); the tables copy or save as CSV.
   Either chart opens in a window of its own (Open in New Window); closing
-  that window brings it back.
+  that window brings it back. Drag the edge of a column's heading to resize
+  it (double-click the edge for the usual width).
 - **Lines** (the header bar): 1 to 4 lines for the charts' items and the rows
-  of Empirical Files, Open Codes, Theorising Codes, Protocol Responses and
-  Protocol Outcomes, so long titles show in full.
+  of Empirical Files, Open Codes, Theorising Codes, Protocol Responses,
+  Protocol Outcomes and the code palette, so long titles show in full.
 - **Real names** stay in mapping files in the full-texts folder; the eye
   button in the header bar (Ctrl+Shift+R) shows them.
 - **Undo and redo** (Ctrl+Z, Ctrl+Shift+Z) of every change to the project,
@@ -201,6 +207,8 @@ All are listed in the app: main menu › Keyboard Shortcuts (Ctrl+?).
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+Shift+W | Close project |
 | Ctrl+, / Ctrl+? | Preferences / keyboard shortcuts |
+| Ctrl+F | Find in the file |
+| Ctrl+G / Ctrl+Shift+G | Next / previous match |
 | Ctrl+W | Close a chart's own window; in the main window, remove the page on show from the Working Area (else nothing), as ⌘W on macOS |
 | Ctrl+Q | Quit |
 

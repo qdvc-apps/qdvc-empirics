@@ -70,6 +70,56 @@ final class TurnDetectorTests: XCTestCase {
         XCTAssertEqual(ns.substring(with: NSRange(location: turns[2].body.start, length: turns[2].body.length)), "Great.")
     }
 
+    func testSixSpeakersHoweverTheirHeadersAreWritten() {
+        let six = ["Alice Bob", "John Smith", "Priya Natarajan", "Mei Chen", "Tom Okafor", "Sofia Rossi"]
+        func found(_ text: String) -> [String] { TurnDetector.candidates(in: text).map(\.label) }
+        // The sixth speaks only once ("Name: text"), as others write theirs.
+        var lines: [String] = []
+        for _ in 0..<3 { for p in six.prefix(5) { lines.append("\(p): Something said.") } }
+        lines.append("Sofia Rossi: Just once.")
+        XCTAssertEqual(found(lines.joined(separator: "\n")), six)
+        // A bracket, a suffix, a slash, a number before a number.
+        for sixth in ["Participant 5 (nurse)", "Tom Jones Jr.", "Facilitator/Note-taker", "Speaker 6"] {
+            var l: [String] = []
+            for _ in 0..<2 { for p in Array(six.prefix(5)) + [sixth] { l.append("\(p): 2 things.") } }
+            XCTAssertEqual(found(l.joined(separator: "\n")).last, sixth)
+        }
+        // A time after the name (Otter, Zoom), the sixth speaking once.
+        let order = Array(six.prefix(5)) + Array(six.prefix(5)) + [six[5]]
+        let text = order.enumerated().map { i, p in "\(p)  0:\(String(format: "%02d", i))\nSomething said." }
+            .joined(separator: "\n\n")
+        XCTAssertEqual(found(text), six)
+        let turns = TurnDetector.turns(in: text, speakers: Set(six.map(TurnDetector.normalise)))
+        XCTAssertEqual(turns.count, 11)
+        let ns = text as NSString
+        XCTAssertEqual(ns.substring(with: NSRange(location: turns[0].body.start, length: turns[0].body.length)), "Something said.")
+    }
+
+    func testSpeakersSeenOnceMustLookLikePeople() {
+        let text = """
+        Alice Bob: Shall we start?
+        John Smith: Sure.
+        Alice Bob: Great.
+        John Smith: Okay then.
+        Note: the recording was paused here.
+        Yes: absolutely.
+        Background noise: a door.
+        Meeting at 10:30
+        Thank you.
+        Thank you.
+        the main thing: is this.
+        Mei Chen: I only speak once.
+        Sofia de la Cruz: Me too.
+        """
+        XCTAssertEqual(TurnDetector.candidates(in: text).map(\.label), ["Alice Bob", "John Smith", "Mei Chen", "Sofia de la Cruz"])
+        // Without two speakers written that way, someone seen once doesn't count.
+        XCTAssertEqual(TurnDetector.candidates(in: "Alice Bob: Hi.\nAlice Bob: Hello.\nMei Chen: Once.").map(\.label), ["Alice Bob"])
+        XCTAssertNil(TurnDetector.header("Dr."))
+        XCTAssertNil(TurnDetector.header("J."))
+        XCTAssertNil(TurnDetector.header("Well (I think)."))
+        XCTAssertNil(TurnDetector.header("at 10:30 we met"))
+    }
+
     func testSentencesAreNotHeaders() {
         XCTAssertNil(TurnDetector.header("Yes."))
         XCTAssertNil(TurnDetector.header("Well, I think so"))
@@ -668,6 +718,27 @@ final class ReportTests: XCTestCase {
         XCTAssertTrue(chart.edges.contains(CodingChart.Edge(from: f2, to: "i-00000002")))
         // Without candidates, only what is saved.
         XCTAssertEqual(InteractionsChart.make(p).edges, [CodingChart.Edge(from: f2, to: "i-00000002")])
+    }
+
+    func testOffscreenCodesNearestFirstWithoutThoseInView() {
+        var codes: [String: [String]] = ["s1": ["A"], "s2": ["B", "C"], "s3": ["C"], "s4": ["D"], "s5": ["A", "E"],
+                                         "s6": ["F"], "s7": ["G"]]
+        typealias M = OffscreenCodes.Mark
+        var marks = [M(selection: "s1", top: 0, bottom: 10), M(selection: "s2", top: 20, bottom: 30),
+                     M(selection: "s3", top: 40, bottom: 50),              // above
+                     M(selection: "s4", top: 95, bottom: 120),             // partly in view
+                     M(selection: "s5", top: 210, bottom: 220), M(selection: "s6", top: 230, bottom: 240),
+                     M(selection: "s7", top: 250, bottom: 260)]            // below
+        func pairs(_ h: [OffscreenCodes.Hint]) -> [String] { h.map { "\($0.code)@\($0.selection)" } }
+        var r = OffscreenCodes.compute(marks, visibleTop: 100, visibleBottom: 200) { codes[$0] ?? [] }
+        XCTAssertEqual(pairs(r.above), ["C@s3", "B@s2", "A@s1"])   // nearest first; C once, at s3
+        XCTAssertEqual(pairs(r.below), ["A@s5", "E@s5", "F@s6", "G@s7"])
+        // A code on screen is no hint, above or below.
+        marks.append(M(selection: "s8", top: 150, bottom: 160))
+        codes["s8"] = ["A", "C"]
+        r = OffscreenCodes.compute(marks, visibleTop: 100, visibleBottom: 200) { codes[$0] ?? [] }
+        XCTAssertEqual(pairs(r.above), ["B@s2"])
+        XCTAssertEqual(pairs(r.below), ["E@s5", "F@s6", "G@s7"])
     }
 
     func testAttributeSheetReportRowsAndCSV() throws {

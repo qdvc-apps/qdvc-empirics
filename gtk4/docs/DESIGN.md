@@ -71,9 +71,15 @@ preferences group. The two charts (inductive coding, interactions) are
 drawn with cairo, one widget for the whole chart, which can also live in a
 window of its own (Open in New Window; closing it brings the chart back);
 the protocol reports are grids with a popover for each cell's full answer
-or instances. The header bar's Lines menu makes the charts' items and the
+or instances. A chart's columns are resized by dragging the edge of their
+headings (a grip shows there; double-click for the usual width), and the
+widths are kept per chart in the preferences. The header bar's Lines menu makes the charts' items and the
 rows of the files, codes and protocol report tables 1 to 4 lines tall, as on
-macOS. A protocol's page opens for reading, with Edit for its editor.
+macOS, and the code palette's rows with them. A protocol's page opens for
+reading, with Edit for its editor. Ctrl+F opens a find bar above a file
+(a `Gtk.SearchEntry`, so Ctrl+G and Ctrl+Shift+G work in it as in other
+GNOME apps), and on an inductive layer two small cards at the right-hand
+corners name the open codes just out of view above and below.
 
 ## Colours and icons
 

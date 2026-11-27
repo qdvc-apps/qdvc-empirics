@@ -22,6 +22,9 @@ struct TextDecorations: Equatable {
     /// Protocol segments: the active layer's when it is deductive, else
     /// those of the visible deductive layers.
     var segments: [SegmentSpec] = []
+    /// Find: every match, and the current one.
+    var found: [NSRange] = []
+    var currentFound: NSRange?
 }
 
 /// A protocol segment, in the margin at the far left.
@@ -170,6 +173,8 @@ struct TextCodingView: View {
     @State private var stripes: [PlacedMark] = []
     @State private var turnMarks: [PlacedMark] = []
     @State private var segmentMarks: [PlacedMark] = []
+    /// The open codes above and below the screen (CodeHints).
+    @State private var hints = CodeHintsState()
 
     var body: some View {
         let speakers = model.project.settings.interlocutorLayer && model.showSpeakers
@@ -213,7 +218,10 @@ struct TextCodingView: View {
                     }
                     .frame(width: layout.total)
                     .fixedSize(horizontal: false, vertical: true)
+                    // What is on screen, for the hints in the corners.
+                    .background(VisibleRangeReader { hints.update(model, visible: $0) })
                 }
+                .overlay { OffscreenCodeHints(model: model, state: hints) }
             }
             .background(Color(nsColor: .textBackgroundColor))
             .clipped()
@@ -221,6 +229,13 @@ struct TextCodingView: View {
             Divider()
             CodingProgressBar(fileKey: fileKey)
             CodingBar(fileKey: fileKey)
+        }
+        .onChange(of: stripes) { _, placed in
+            // A text file's stripes are its active layer's selections (each
+            // stripe's id is its selection's key), wherever they are.
+            hints.update(model, marks: placed.map {
+                OffscreenCodes.Mark(selection: $0.id, top: Double($0.y), bottom: Double($0.y + $0.height))
+            })
         }
     }
 
@@ -340,6 +355,13 @@ struct TextCodingView: View {
                 d.turns.append(TurnSpec(range: NSRange(location: t.header.start, length: end - t.header.start),
                                         name: model.speakerName(t.label, in: fileKey), color: color,
                                         person: model.person(forSpeaker: t.label, in: fileKey) ?? ""))
+            }
+        }
+        // Find: every match, and the current one.
+        if model.findVisible, model.findFile == fileKey {
+            for (i, m) in model.findMatches.enumerated() where ok(m) {
+                let r = NSRange(location: m.start, length: m.length)
+                if i == model.findCurrent { d.currentFound = r } else { d.found.append(r) }
             }
         }
         return d
@@ -915,6 +937,26 @@ final class CodingNSTextView: NSTextView {
     /// A double-click on a character (its offset); true if it was taken
     /// (a coded highlight), so it doesn't also select the word.
     var onDoubleClick: ((Int) -> Bool)?
+    /// Edit › Find (⌘F, ⌘G, ⇧⌘G, ⌘E), by `NSTextFinder.Action` tag: the app's
+    /// own find bar, not the text view's (which needs an NSScrollView of
+    /// its own, and this text view is in SwiftUI's).
+    var onFind: ((Int) -> Void)?
+
+    override func performTextFinderAction(_ sender: Any?) {
+        onFind?((sender as? NSValidatedUserInterfaceItem)?.tag ?? 1)
+    }
+
+    override func performFindPanelAction(_ sender: Any?) {
+        onFind?((sender as? NSValidatedUserInterfaceItem)?.tag ?? 1)
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if Self.findActions.contains(menuItem.action) { return true }
+        return super.validateMenuItem(menuItem)
+    }
+
+    static let findActions: [Selector?] = [#selector(NSResponder.performTextFinderAction(_:)),
+                                           #selector(NSTextView.performFindPanelAction(_:))]
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2, let onDoubleClick, let offset = characterOffset(at: event), onDoubleClick(offset) {
@@ -1024,6 +1066,9 @@ struct CodingTextView: NSViewRepresentable {
         tv.onDoubleClick = { [weak coordinator = context.coordinator] offset in
             coordinator?.parent?.onDoubleClick(offset) ?? false
         }
+        tv.onFind = { [weak coordinator = context.coordinator] tag in
+            coordinator?.parent?.model.findAction(tag)
+        }
         tv.onWidthChange = { [weak coordinator = context.coordinator, weak tv] in
             guard let coordinator, let tv else { return }
             coordinator.place(in: tv, force: true)
@@ -1096,6 +1141,14 @@ struct CodingTextView: NSViewRepresentable {
             func fits(_ r: NSRange) -> Bool { NSMaxRange(r) <= full.length }
             for f in decorations.fills where fits(f.range) {
                 lm.addTemporaryAttribute(.backgroundColor, value: f.color, forCharacterRange: f.range)
+            }
+            // Find: over the coding, so every match shows.
+            for r in decorations.found where fits(r) {
+                lm.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(0.45),
+                                         forCharacterRange: r)
+            }
+            if let r = decorations.currentFound, fits(r) {
+                lm.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor, forCharacterRange: r)
             }
             for u in decorations.underlines where fits(u.range) {
                 lm.addTemporaryAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, forCharacterRange: u.range)

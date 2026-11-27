@@ -329,7 +329,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._refresh_all()
             for cw in self.chart_windows.values():
                 cw.refresh()
-        elif kinds & {"selection", "palette"}:
+        elif kinds & {"selection", "palette", "find"}:
             if self.page_view is not None:
                 self.page_view.refresh()
             self.inspector.refresh()
@@ -426,6 +426,14 @@ class MainWindow(Adw.ApplicationWindow):
         chart goes back to the main window."""
         self.chart_windows.pop(chart, None)
         self.session.pop_in(chart)
+
+    def find_command(self) -> None:
+        """Ctrl+F: the find bar above the file on show (focused again if it is
+        already open)."""
+        self.session.show_find()
+        find = getattr(self.page_view, "find", None)
+        if find is not None and hasattr(find, "focus"):
+            find.focus()
 
     def close_command(self) -> None:
         """Ctrl+W in the main window: the item on show leaves the Working Area
@@ -727,6 +735,9 @@ class MainWindow(Adw.ApplicationWindow):
             "margins-wide": lambda: s.set_pref("margins", "wide"),
             "inspector": lambda: self.inspector_toggle.set_active(not self.inspector_toggle.get_active()),
             "welcome": self.close_project, "undo": s.undo, "redo": s.redo, "close": self.close_command,
+            "find": self.find_command,
+            "find-next": lambda: s.find_next(1) if s.find_visible else self.find_command(),
+            "find-previous": lambda: s.find_next(-1) if s.find_visible else self.find_command(),
         }
         for name, fn in simple.items():
             self._actions[name] = act(name, fn)

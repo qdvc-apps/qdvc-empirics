@@ -217,6 +217,37 @@ drag-to-reorder (Move Up and Move Down are in its context menu).
   height from `RowLines.height`. A cell's own `.lineLimit(1)` would win over
   one set outside it, so those cells take the number of lines instead.
 
+### 2.0.1 Speakers, find, off-screen codes and column widths
+
+- Speaker detection (`TurnDetector.candidates`): a header line is a label
+  then a colon, or a label and a time on a line of their own (`header`
+  tries a trailing time first: "Name 0:12", as Otter writes it). Labels
+  heading two or more turns are speakers. A label seen once is accepted when
+  its form (inline or timed) is one at least two speakers use and
+  `looksLikeAPerson` (capitalised words, initials, particles such as "van",
+  suffixes such as "Jr.", a role in parentheses; not words in
+  `notSpeakers`). A sixth speaker who speaks once was lost before this.
+  `interlocutors.py` mirrors it; both have the same tests.
+- Find (`AppModel+Find.swift`): `findQuery`, `findMatches` (spans, per page
+  for a PDF), `findCurrent`; `runFind` folds case and diacritics with
+  `NSString.range(of:options:)`. The text view's and PDF view's highlights
+  add the matches (`TextDecorations.found`). ⌘F, ⌘G and ⇧⌘G reach the model
+  through `CodingNSTextView`'s `performTextFinderAction` and
+  `performFindPanelAction`, so the text system's own find bar never opens.
+  Changing file re-runs the search there.
+- Off-screen codes (`OffscreenCodes` in the core, `CodeHints.swift`): marks
+  are the active layer's selections with their top and bottom in the
+  scrolled document's coordinates (the stripes in a text file; each page's
+  piece in a PDF, from the coordinator's `layoutMargins`); the visible part
+  is read with `VisibleRangeReader` in a text file and from the clip view's
+  bounds in a PDF. A code with a selection on screen is not hinted.
+- Chart columns (`ChartPage.widths`, UserDefaults
+  `chartColumnWidths.<kind>`): `ColumnHandle` sits on each heading's right
+  edge, placed with `.position` (not `.offset`, which leaves the hit area
+  behind) and dragged in global coordinates so the moving column doesn't
+  move the gesture's frame.
+- The Apply Code to Selection palette's rows follow `rowLines`.
+
 Long closure chains are slow to type-check: split sorts into statements
 (the compiler gave up on one chain in `CodingBar`).
 

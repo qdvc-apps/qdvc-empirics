@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     "show_code_names": True,
     "inspector_shown": True,
     "row_lines": 1,                 # 1 to 4: charts' items, some tables' rows
+    "chart_widths": {},             # chart page → its columns' widths (0: usual)
     "window_width": 1360,
     "window_height": 860,
     "window_maximized": False,

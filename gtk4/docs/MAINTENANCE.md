@@ -162,6 +162,33 @@ so it is tested without GTK (`ChartAndTabTests`):
   `Session.take_protocol_edit` says the editor was asked for
   (`edit_protocol_items`: a new protocol).
 
+### 2.1.2 Speakers, find, off-screen codes and column widths
+
+- Speaker detection (`interlocutors.candidates`) is the macOS rule
+  (macos/docs/MAINTENANCE.md §2.0.1): labels heading two turns, or one turn
+  in a form other speakers use when `looks_like_a_person`; a time after the
+  name ("Name 0:12") is a header of its own.
+- Find lives in the session (`show_find`, `set_find_query`, `find_next`,
+  `find_status`, `run_find`; `FindTests`): `find_in` folds each character on
+  its own (`textfold`), so a match's offsets map back to the text. The text
+  view applies `found` tags with a raised priority; the PDF page draws the
+  matches over the highlights and the selection. `FindBar` is a
+  `Gtk.SearchEntry` (its `next-match` and `previous-match` signals give
+  Ctrl+G and Ctrl+Shift+G).
+- Off-screen codes (`reports.offscreen_codes`, `gtk4_document.CodeHints`):
+  two cards on the document page's overlay. `hint_marks()` on the text and
+  PDF views gives the active layer's selections in the scrolled content's
+  coordinates and the visible range from the vertical adjustment; the
+  adjustment's `value-changed` and `changed` queue one idle update, and the
+  cards are rebuilt only when the hints change. The PDF view caches its
+  marks until it is refreshed or its layout changes.
+- Chart columns: `ChartArea.col_w` (config `chart_widths`, per chart, 0 for
+  the usual width; `gtk4_reports.chart_widths` reads it back, since the
+  config returns numbers inside mappings as strings). A drag gesture claims
+  the press only on a heading's edge (`_handle_at`), so clicks on items
+  still select.
+- The code palette's rows use `fit_lines` with `row_lines`.
+
 ### 2.2 Offsets
 
 Selections store UTF-16 offsets (`TextSpan(page, start, length)`, `page`

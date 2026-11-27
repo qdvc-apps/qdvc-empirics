@@ -3,8 +3,10 @@
 A header is a line of one to five words that starts with a letter, has no
 sentence punctuation at the end and is at most 48 characters, forgiving the
 inconsistencies of real transcripts: "Alice Bob", "John Smith:", "ALICE BOB:",
-"JS: Well, I think…", "[00:01:23] Alice Bob:", "**John Smith:**". Labels
-compare without case, extra spaces or the colon. Offsets are UTF-16.
+"JS: Well, I think…", "[00:01:23] Alice Bob:", "**John Smith:**",
+"Alice Bob  0:12" (a time after the name, as Otter and Zoom write them),
+"Participant 5 (nurse):", "Tom Jones Jr.:", "Facilitator/Note-taker:".
+Labels compare without case, extra spaces or the colon. Offsets are UTF-16.
 """
 
 from __future__ import annotations
@@ -20,6 +22,26 @@ MAX_WORDS = 5
 MAX_LENGTH = 48
 
 _TIMESTAMP = re.compile(r"[\[\(]?\d{1,2}:\d{2}(:\d{2})?(\.\d+)?[\]\)]?\s*[-–]?")
+#: A time after the name, at the end of the line: "Alice Bob  0:12".
+_TRAILING_TIME = re.compile(r"\s+[\[\(]?\d{1,2}:\d{2}(:\d{2})?(\.\d+)?[\]\)]?\s*$")
+#: Name suffixes that end in a full stop: "Tom Jones Jr."
+SUFFIXES = frozenset({"jr.", "sr.", "jnr.", "snr.", "phd.", "md.", "esq."})
+#: Lowercase words that can sit inside a name ("Ana de la Cruz").
+PARTICLES = frozenset({"de", "del", "della", "der", "den", "di", "da", "dos", "das", "du", "la", "le", "van", "von",
+                       "ter", "bin", "binti", "al", "el", "y", "e"})
+#: Labels with a colon that aren't people: a label seen only once is never
+#: taken for a speaker if it is one of these (one seen twice still is).
+NOT_SPEAKERS = frozenset({
+    "note", "notes", "nb", "n.b.", "ps", "p.s.", "question", "questions", "answer", "q", "a", "summary", "comment",
+    "comments", "topic", "time", "date", "location", "place", "re", "subject", "example", "update", "tip", "warning",
+    "important", "edit", "source", "transcript", "recording", "interview", "duration", "participants", "attendees",
+    "present", "absent", "agenda", "action", "actions", "title", "author", "project", "context", "background",
+    "reminder", "todo", "quote", "definition", "observation", "observations", "memo", "setting", "purpose", "aim",
+    "aims", "goal", "goals", "outcome", "outcomes", "result", "results", "conclusion", "conclusions", "total",
+    "translation", "original", "link", "url", "email", "phone", "address", "age", "gender", "occupation", "role",
+    "yes", "no", "ok", "okay", "well", "so", "and", "but", "right", "sure", "thanks", "um", "uh", "hmm", "oh",
+    "yeah", "also", "then", "now", "first", "second", "third", "finally", "however", "anyway", "basically",
+    "actually", "like", "please", "hello", "hi", "bye", "sorry"})
 
 
 @dataclass
@@ -49,9 +71,20 @@ class _Header:
     label: str
     colon: bool
     inline_start: Optional[int]   # index within the line (code points)
+    timed: bool = False           # a time after the name: "Alice Bob  0:12"
 
 
 def _header(line: str) -> Optional[_Header]:
+    # "Alice Bob  0:12" (Otter, Zoom): the name, a time, and the turn below.
+    m = _TRAILING_TIME.search(line)
+    if m is not None:
+        h = _header_at(line[:m.start()])
+        if h is not None and h.inline_start is None:
+            return _Header(h.label, h.colon, None, True)
+    return _header_at(line)
+
+
+def _header_at(line: str) -> Optional[_Header]:
     n = len(line)
     i = 0
     while i < n and textfold.is_space(line[i]):
@@ -75,14 +108,15 @@ def _header(line: str) -> Optional[_Header]:
         return None
     inline = None
     if colon_at is not None:
+        # "at 10:30" is a time, not a header ("Speaker 6: 2 things" is one).
+        if colon_at + 1 < n and line[colon_at + 1].isdecimal() and name[-1:].isnumeric():
+            return None
         k = colon_at + 1
         while k < n and line[k] in "*_":
             k += 1
         while k < n and textfold.is_space(line[k]):
             k += 1
         if k < n:
-            if line[k].isdecimal() and name[-1:].isnumeric():
-                return None
             inline = k
     return _Header(name, colon_at is not None, inline)
 
@@ -99,14 +133,37 @@ def _trim_ws_and(s: str, chars: str) -> str:
 def is_name(name: str) -> bool:
     if not name or len(name) > MAX_LENGTH or not name[0].isalpha():
         return False
-    if name[-1] in ".?!,;…\"”'’)":
-        return False
     words = textfold.ws_split(name)
     if not 1 <= len(words) <= MAX_WORDS:
         return False
-    for w in words:
-        if not all(c.isalpha() or c.isnumeric() or c in "'’-.()#" for c in w):
+    if name[-1] in ".?!,;…\"”'’)":
+        # Except a closing bracket ("Participant 5 (nurse)") or a suffix or
+        # initial after a name ("Tom Jones Jr.", "John F."): "Dr." or "J."
+        # alone is not a name, nor is a sentence.
+        bracket = name[-1] == ")" and "(" in name
+        stop = name[-1] == "." and len(words) >= 2 and (
+            words[-1].lower() in SUFFIXES or (len(words[-1]) == 2 and words[-1][0].isupper()))
+        if not (bracket or stop):
             return False
+    for w in words:
+        if not all(c.isalpha() or c.isnumeric() or c in "'’-.()#/" for c in w):
+            return False
+    return True
+
+
+def looks_like_a_person(label: str) -> bool:
+    """A label's words are capitalised (or numbers, or name particles after
+    the first) and it isn't one of NOT_SPEAKERS: for a label seen only once."""
+    words = textfold.ws_split(label)
+    if not words or normalise(label) in NOT_SPEAKERS:
+        return False
+    for i, w in enumerate(words):
+        c = w.lstrip("(")[:1]
+        if not c:
+            return False
+        if c.isupper() or c.isdecimal() or (i > 0 and w.lower() in PARTICLES):
+            continue
+        return False
     return True
 
 
@@ -128,10 +185,14 @@ def lines(text: str) -> list:
 
 def candidates(text: str) -> list:
     """Labels that look like speaker headers: seen as a header at least
-    twice, or once alone on its line with a colon."""
+    twice, or once alone on its line with a colon. A label seen once in a
+    header written the way at least two of those are written ("Name: text",
+    or "Name  0:12") counts too, if it looks like a person's
+    (looks_like_a_person): someone who speaks only once."""
     order: list[str] = []
     found: dict[str, SpeakerCandidate] = {}
     standalone: set = set()
+    forms: dict[str, set] = {}
     for line, _ in lines(text):
         h = _header(line)
         if h is None:
@@ -144,12 +205,20 @@ def candidates(text: str) -> list:
         if key not in found:
             order.append(key)
             found[key] = SpeakerCandidate(h.label, key, 0, False)
+            forms[key] = set()
         found[key].count += 1
         if h.colon:
             found[key].with_colon = True
         if h.colon and h.inline_start is None:
             standalone.add(key)
-    return [found[k] for k in order if found[k].count >= 2 or k in standalone]
+        if h.timed:
+            forms[key].add("timed")
+        elif h.inline_start is not None:
+            forms[key].add("inline")
+    confirmed = {k for k in order if found[k].count >= 2 or k in standalone}
+    established = {f for f in ("inline", "timed") if sum(1 for k in confirmed if f in forms[k]) >= 2}
+    once = {k for k in order if k not in confirmed and forms[k] & established and looks_like_a_person(found[k].label)}
+    return [found[k] for k in order if k in confirmed or k in once]
 
 
 def turns(text: str, speakers: set) -> list:

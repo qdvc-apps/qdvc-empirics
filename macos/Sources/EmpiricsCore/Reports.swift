@@ -257,6 +257,63 @@ public enum InteractionsChart {
     }
 }
 
+// MARK: - Codes out of view
+
+/// The hints at the top and bottom corners of a file's page: the open codes
+/// of the selections above and below what is on screen that aren't also on
+/// screen, nearest first, each with its nearest selection (to go to).
+public enum OffscreenCodes {
+    /// A selection's (or, across PDF pages, a piece of it) place on the page.
+    public struct Mark: Equatable {
+        public var selection: String
+        public var top: Double
+        public var bottom: Double
+
+        public init(selection: String, top: Double, bottom: Double) {
+            self.selection = selection
+            self.top = top
+            self.bottom = bottom
+        }
+    }
+
+    public struct Hint: Equatable, Identifiable {
+        public var code: String
+        /// Its nearest selection out of view.
+        public var selection: String
+        public var id: String { code }
+
+        public init(code: String, selection: String) {
+            self.code = code
+            self.selection = selection
+        }
+    }
+
+    /// `codes` gives a selection's open codes. A selection partly on screen
+    /// is on screen.
+    public static func compute(_ marks: [Mark], visibleTop: Double, visibleBottom: Double,
+                               codes: (String) -> [String]) -> (above: [Hint], below: [Hint]) {
+        var inView = Set<String>()
+        for m in marks where m.bottom > visibleTop && m.top < visibleBottom {
+            inView.formUnion(codes(m.selection))
+        }
+        func collect(_ list: [Mark]) -> [Hint] {
+            var seen = Set<String>()
+            var out: [Hint] = []
+            for m in list {
+                for c in codes(m.selection) where !inView.contains(c) && seen.insert(c).inserted {
+                    out.append(Hint(code: c, selection: m.selection))
+                }
+            }
+            return out
+        }
+        let above = marks.filter { $0.bottom <= visibleTop }
+            .sorted { $0.bottom != $1.bottom ? $0.bottom > $1.bottom : $0.selection < $1.selection }
+        let below = marks.filter { $0.top >= visibleBottom }
+            .sorted { $0.top != $1.top ? $0.top < $1.top : $0.selection < $1.selection }
+        return (collect(above), collect(below))
+    }
+}
+
 // MARK: - Attribute Sheet Report
 
 /// Every response to an attribute sheet, one row per response sheet (an item and,

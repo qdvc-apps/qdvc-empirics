@@ -34,6 +34,14 @@ struct CodingBar: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
+                model.showFind()
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut("f")
+            .help("Find in this file (⌘F)")
+            Button {
                 showKeys.toggle()
             } label: {
                 Image(systemName: "keyboard")
@@ -419,14 +427,21 @@ struct QuickCodePalette: View {
         .onDisappear { model.focusDocument() }
     }
 
+    /// A code, as many lines tall as the toolbar's Lines says: its name and
+    /// detail wrap onto that many lines, centred top to bottom.
     @ViewBuilder
     func rowView(_ row: Row, highlighted: Bool, applied: Bool) -> some View {
+        let lines = model.rowLines
         HStack(spacing: 8) {
             if let code = row.code {
                 CodeDot(color: code.color, size: 11)
-                Text(code.name).lineLimit(1)
+                Text(code.name)
+                    .lineLimit(lines)
+                    .fixedSize(horizontal: false, vertical: lines > 1)
+                    .layoutPriority(1)
                 if !code.detail.isEmpty {
-                    Text(code.detail).foregroundStyle(.secondary).lineLimit(1).font(.callout)
+                    Text(code.detail).foregroundStyle(.secondary).lineLimit(lines).font(.callout)
+                        .fixedSize(horizontal: false, vertical: lines > 1)
                 }
                 Spacer(minLength: 8)
                 if applied {
@@ -440,10 +455,11 @@ struct QuickCodePalette: View {
                 WorkingBadge(text: model.wid(code.key), color: code.color)
             } else if let name = row.createName {
                 Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
-                Text("New \(model.codeNoun) “\(name)”").lineLimit(1)
+                Text("New \(model.codeNoun) “\(name)”").lineLimit(lines)
                 Spacer()
             }
         }
+        .frame(minHeight: lines > 1 ? RowLines.height(lines) : nil)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 6).fill(highlighted ? Color.accentColor.opacity(0.18) : .clear))

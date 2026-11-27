@@ -12,7 +12,9 @@ import SwiftUI
 /// to one of a file's speakers: who has crossed paths with whom, and where.
 ///
 /// Every item is as many lines tall as the toolbar's Lines menu says (icon,
-/// title, working identifier). Click an item to see it in the inspector and
+/// title, working identifier). Drag the handle to the right of a column
+/// (the grip by its heading) to make it wider or narrower; double-click it
+/// for the usual width. Widths are remembered on this Mac, per chart. Click an item to see it in the inspector and
 /// light up what it is linked to; double-click to open it. Either chart can
 /// open in a window of its own (Open in New Window); while it is there, its
 /// page in the main window says so, and closing the window brings it back.
@@ -71,8 +73,13 @@ struct ChartPage: View {
     @State private var includeUnlinked = false
     @State private var ownSelection: String?
     @State private var flash: ChartFlash?
+    /// Each column's width (drag its handle), remembered on this Mac.
+    @State private var widths: [CGFloat] = []
 
+    /// A column's usual width, and how narrow or wide it can be made.
     static let nodeWidth: CGFloat = 220
+    static let minWidth: CGFloat = 120
+    static let maxWidth: CGFloat = 720
     /// One line: the item's frame around the callout font's line.
     static let nodeHeight: CGFloat = 26
     /// Each further line (the callout font's line height, rounded up).
@@ -111,12 +118,36 @@ struct ChartPage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ChartCanvas(model: model, kind: kind, chart: chart, selection: selection, flash: flash,
-                            lines: model.rowLines, inOwnWindow: inOwnWindow)
+                            lines: model.rowLines, inOwnWindow: inOwnWindow, widths: widths,
+                            onResize: { column, width in setWidth(column, width) },
+                            onResizeEnded: { saveWidths() })
             }
             footer(chart)
         }
-        .onAppear { takeFlash() }
+        .onAppear {
+            loadWidths()
+            takeFlash()
+        }
         .onChange(of: model.chartFlash?.revision) { _, _ in takeFlash() }
+    }
+
+    var widthsKey: String { "chartColumnWidths." + kind.rawValue }
+
+    func loadWidths() {
+        let stored = UserDefaults.standard.array(forKey: widthsKey) as? [Double] ?? []
+        widths = stored.map { CGFloat(min(Double(Self.maxWidth), max(Double(Self.minWidth), $0))) }
+    }
+
+    func saveWidths() {
+        UserDefaults.standard.set(widths.map { Double($0) }, forKey: widthsKey)
+    }
+
+    /// A column's new width, or (nil) its usual one.
+    func setWidth(_ column: Int, _ width: CGFloat?) {
+        var w = widths
+        while w.count <= column { w.append(Self.nodeWidth) }
+        w[column] = width.map { min(Self.maxWidth, max(Self.minWidth, $0)) } ?? Self.nodeWidth
+        widths = w
     }
 
     /// Takes a flash request for this chart: shows what it asks for (with
@@ -202,15 +233,26 @@ struct ChartCanvas: View {
     var flash: ChartFlash?
     var lines: Int
     var inOwnWindow: Bool
+    /// Each column's width (fewer than the columns: the rest are usual).
+    var widths: [CGFloat] = []
+    /// A column dragged to a new width, or (nil) reset to the usual one.
+    var onResize: (Int, CGFloat?) -> Void = { _, _ in }
+    var onResizeEnded: () -> Void = {}
     @State private var flashing: Set<String> = []
     @State private var flashOn = false
+    /// The column being resized, and its width when the drag began.
+    @State private var resizing: (column: Int, width: CGFloat)?
 
     typealias P = ChartPage
 
     struct Layout {
         var frames: [String: CGRect] = [:]
         var size: CGSize = .zero
-        var headers: [(title: String, x: CGFloat)] = []
+        var headers: [(title: String, x: CGFloat, width: CGFloat)] = []
+    }
+
+    static func width(_ widths: [CGFloat], _ column: Int) -> CGFloat {
+        column < widths.count ? widths[column] : P.nodeWidth
     }
 
     static func titles(_ kind: ChartKind, columns: Int) -> [String] {
@@ -228,29 +270,31 @@ struct ChartCanvas: View {
         }
     }
 
-    static func layout(_ chart: CodingChart, kind: ChartKind, lines: Int) -> Layout {
+    static func layout(_ chart: CodingChart, kind: ChartKind, lines: Int, widths: [CGFloat] = []) -> Layout {
         var l = Layout()
         let nodeHeight = P.nodeHeight(lines: lines)
         let tallest = chart.columns.map(\.count).max() ?? 0
         let fullHeight = CGFloat(tallest) * (nodeHeight + P.rowGap) - P.rowGap
         let headings = titles(kind, columns: chart.columns.count)
+        var x = P.margin
         for (c, column) in chart.columns.enumerated() {
-            let x = P.margin + CGFloat(c) * (P.nodeWidth + P.columnGap)
+            let w = width(widths, c)
             let height = CGFloat(column.count) * (nodeHeight + P.rowGap) - P.rowGap
             let top = P.margin + P.headerHeight + max(0, (fullHeight - height) / 2)
             for (r, key) in column.enumerated() {
                 l.frames[key] = CGRect(x: x, y: top + CGFloat(r) * (nodeHeight + P.rowGap),
-                                       width: P.nodeWidth, height: nodeHeight)
+                                       width: w, height: nodeHeight)
             }
-            l.headers.append((c < headings.count ? headings[c] : "", x))
+            l.headers.append((c < headings.count ? headings[c] : "", x, w))
+            x += w + P.columnGap
         }
-        l.size = CGSize(width: P.margin * 2 + CGFloat(chart.columns.count) * (P.nodeWidth + P.columnGap) - P.columnGap,
+        l.size = CGSize(width: max(P.margin * 2, x - P.columnGap + P.margin),
                         height: P.margin * 2 + P.headerHeight + max(0, fullHeight))
         return l
     }
 
     var body: some View {
-        let layout = Self.layout(chart, kind: kind, lines: lines)
+        let layout = Self.layout(chart, kind: kind, lines: lines, widths: widths)
         let selected = selection.wrappedValue.flatMap { layout.frames[$0] != nil ? $0 : nil }
         let lit: Set<String> = selected.map { chart.connected(to: $0) } ?? []
         ScrollViewReader { proxy in
@@ -277,8 +321,28 @@ struct ChartCanvas: View {
                         Text(h.title)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .frame(width: P.nodeWidth, alignment: .leading)
+                            .lineLimit(1)
+                            .frame(width: h.width, alignment: .leading)
                             .offset(x: h.x + 4, y: P.margin)
+                    }
+                    // A handle to the right of each column, to resize it:
+                    // placed (not offset), so it can be hovered and dragged.
+                    ForEach(Array(layout.headers.enumerated()), id: \.offset) { c, h in
+                        ColumnHandle(height: layout.size.height,
+                                     onDrag: { dx in
+                                         let start = resizing?.column == c ? resizing!.width : h.width
+                                         if resizing?.column != c { resizing = (c, h.width) }
+                                         onResize(c, start + dx)
+                                     },
+                                     onEnd: {
+                                         resizing = nil
+                                         onResizeEnded()
+                                     },
+                                     onReset: {
+                                         onResize(c, nil)
+                                         onResizeEnded()
+                                     })
+                            .position(x: h.x + h.width + ColumnHandle.inset, y: layout.size.height / 2)
                     }
                     ForEach(chart.columns.flatMap { $0 }, id: \.self) { key in
                         if let frame = layout.frames[key] {
@@ -344,6 +408,46 @@ struct ChartCanvas: View {
             }
         }
         .frame(width: layout.size.width, height: layout.size.height)
+    }
+}
+
+/// The handle to the right of a chart's column: drag it to resize the
+/// column, double-click it for the usual width. A grip by the heading
+/// shows where it is; the whole height can be dragged.
+struct ColumnHandle: View {
+    var height: CGFloat
+    /// The horizontal distance dragged, from where the drag began.
+    var onDrag: (CGFloat) -> Void
+    var onEnd: () -> Void
+    var onReset: () -> Void
+    @State private var hovering = false
+
+    /// How far right of the column's edge it sits (in the gap).
+    static let inset: CGFloat = 8
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Rectangle()
+                .fill(Color.accentColor.opacity(hovering ? 0.45 : 0))
+                .frame(width: 2, height: height)
+            Capsule()
+                .fill(Color.secondary.opacity(hovering ? 0.8 : 0.35))
+                .frame(width: 3, height: 16)
+                .padding(.top, ChartPage.margin + 1)
+        }
+        .frame(width: 12, height: height)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        // Measured in the window, which doesn't move as the column (and so
+        // this handle) does.
+        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { onDrag($0.translation.width) }
+            .onEnded { _ in onEnd() })
+        .onTapGesture(count: 2) { onReset() }
+        .help("Drag to make the column wider or narrower; double-click for its usual width")
     }
 }
 

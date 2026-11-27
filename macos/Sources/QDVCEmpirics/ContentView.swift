@@ -269,6 +269,18 @@ struct DocumentPage: View {
 
     var body: some View {
         let _ = model.documentsRevision
+        VStack(spacing: 0) {
+            // ⌘F: the find bar, above the file.
+            if model.findVisible {
+                FindBar()
+                Divider()
+            }
+            document
+        }
+        .task(id: fileKey) { model.prepareDocument(fileKey) }
+    }
+
+    var document: some View {
         Group {
             switch model.documentState(fileKey) {
             case .noFullTexts:
@@ -307,7 +319,6 @@ struct DocumentPage: View {
                     .transition(.opacity)
             }
         }
-        .task(id: fileKey) { model.prepareDocument(fileKey) }
     }
 }
 

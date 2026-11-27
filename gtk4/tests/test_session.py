@@ -305,6 +305,42 @@ class ChartAndTabTests(Base):
         self.assertTrue(s.take_protocol_edit(new))
 
 
+class FindTests(Base):
+    def test_find_in_ignores_case_and_accents_with_exact_offsets(self):
+        from qdvc.session import find_in
+        self.assertEqual(find_in("Café crème, CAFE", "cafe"), [(0, 4), (12, 16)])
+        self.assertEqual(find_in("Straße", "strasse"), [(0, 6)])    # one character folds into two
+        self.assertEqual(find_in("abc", ""), [])
+
+    def test_find_in_a_file_steps_round_and_follows_the_file(self):
+        s = self.s
+        f = next(k for k, x in s.project.files.items() if x.kind is FileKind.TEXT)
+        s.set_page("files")
+        s.show_find()
+        self.assertFalse(s.find_visible)                          # only on a file's page
+        s.show("file:" + f)
+        s.show_find()
+        self.assertTrue(s.find_visible)
+        text = s.pages(f)[0]
+        word = next(w for w in text.split() if len(w) > 4 and w.isalpha())
+        s.set_find_query(word.upper())
+        n = len(s.find_matches)
+        self.assertGreater(n, 0)
+        m = s.find_matches[0]
+        self.assertEqual(u16.sub(text, m.start, m.length).lower(), word.lower())
+        self.assertEqual(s.find_status, f"1 of {n}")
+        self.assertEqual(s.reveal.spans, [m])                     # the first match is shown
+        s.find_next(-1)
+        self.assertEqual(s.find_current, n - 1)                   # round the start
+        s.find_next(1)
+        self.assertEqual(s.find_current, 0)
+        s.set_find_query("zzqqxx-not-there")
+        self.assertEqual(s.find_status, "Not found")
+        s.set_page("files")
+        self.assertFalse(s.find_visible)                          # gone with the file
+        self.assertTrue(any(k == "find" for k, _ in self.events))
+
+
 class PDFRefindTests(Base):
     def test_pdf_selection_found_again_in_memory_only(self):
         pdf = next(f for f in self.s.project.files.values() if f.kind is FileKind.PDF)

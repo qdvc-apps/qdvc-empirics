@@ -29,7 +29,7 @@ from qdvc.records import (  # noqa: E402
 )
 from qdvc.reports import (  # noqa: E402
     AttributeSheetReport, CodingChart, InteractionsChart, OutcomeCoding, ProtocolOutcomes, ProtocolResponses,
-    ResponseCell,
+    ResponseCell, offscreen_codes,
 )
 from qdvc.textedits import quote  # noqa: E402
 
@@ -106,6 +106,40 @@ class TurnDetectorTests(unittest.TestCase):
         self.assertIsNone(TD._header("This is a long line that is certainly not a speaker label at all"))
         self.assertIsNone(TD._header("10:30"))
         self.assertIsNotNone(TD._header("Dr. Jane O'Neil:"))
+
+    def test_six_speakers_however_their_headers_are_written(self):
+        six = ["Alice Bob", "John Smith", "Priya Natarajan", "Mei Chen", "Tom Okafor", "Sofia Rossi"]
+
+        def found(text):
+            return [c.label for c in TD.candidates(text)]
+        # The sixth speaks only once ("Name: text"), as others write theirs.
+        text = "\n".join(f"{p}: Something said." for _ in range(3) for p in six[:5]) + "\nSofia Rossi: Just once."
+        self.assertEqual(found(text), six)
+        # A bracket, a suffix, a slash, a number before a number.
+        for sixth in ("Participant 5 (nurse)", "Tom Jones Jr.", "Facilitator/Note-taker", "Speaker 6"):
+            text = "\n".join(f"{p}: 2 things." for _ in range(2) for p in six[:5] + [sixth])
+            self.assertEqual(found(text)[-1], sixth)
+        # A time after the name (Otter, Zoom), the sixth speaking once.
+        text = "\n\n".join(f"{p}  0:{i:02d}\nSomething said." for i, p in enumerate(six[:5] * 2 + six[5:]))
+        self.assertEqual(found(text), six)
+        turns = TD.turns(text, {TD.normalise(p) for p in six})
+        self.assertEqual(len(turns), 11)
+        self.assertEqual(u16.sub(text, turns[0].body.start, turns[0].body.length), "Something said.")
+
+    def test_speakers_seen_once_must_look_like_people(self):
+        text = ("Alice Bob: Shall we start?\nJohn Smith: Sure.\nAlice Bob: Great.\nJohn Smith: Okay then.\n"
+                "Note: the recording was paused here.\nYes: absolutely.\nBackground noise: a door.\n"
+                "Meeting at 10:30\nThank you.\nThank you.\nthe main thing: is this.\n"
+                "Mei Chen: I only speak once.\nSofia de la Cruz: Me too.\n")
+        self.assertEqual([c.label for c in TD.candidates(text)],
+                         ["Alice Bob", "John Smith", "Mei Chen", "Sofia de la Cruz"])
+        # Without two speakers written that way, someone seen once doesn't count.
+        self.assertEqual([c.label for c in TD.candidates("Alice Bob: Hi.\nAlice Bob: Hello.\nMei Chen: Once.")],
+                         ["Alice Bob"])
+        self.assertIsNone(TD._header("Dr."))
+        self.assertIsNone(TD._header("J."))
+        self.assertIsNone(TD._header("Well (I think)."))
+        self.assertIsNone(TD._header("at 10:30 we met"))
 
     def test_suggest(self):
         r = [Researcher("r-00000001", "Alice", "Bob")]
@@ -618,6 +652,22 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn(("r-00000001", f2), chart.edges)
         self.assertIn((f2, "i-00000002"), chart.edges)
         self.assertEqual(InteractionsChart.make(p).edges, [(f2, "i-00000002")])
+
+    def test_offscreen_codes_nearest_first_without_those_in_view(self):
+        codes = {"s1": ["A"], "s2": ["B", "C"], "s3": ["C"], "s4": ["D"], "s5": ["A", "E"], "s6": ["F"],
+                 "s7": ["G"]}.get
+        marks = [("s1", 0, 10), ("s2", 20, 30), ("s3", 40, 50),        # above
+                 ("s4", 95, 120),                                       # partly in view
+                 ("s5", 210, 220), ("s6", 230, 240), ("s7", 250, 260)]  # below
+        above, below = offscreen_codes(marks, 100, 200, codes)
+        self.assertEqual(above, [("C", "s3"), ("B", "s2"), ("A", "s1")])   # nearest first; C once, at s3
+        self.assertEqual(below, [("A", "s5"), ("E", "s5"), ("F", "s6"), ("G", "s7")])
+        # A code on screen is no hint, above or below.
+        above, below = offscreen_codes(marks + [("s8", 150, 160)], 100, 200, {"s8": ["A", "C"], **{
+            k: codes(k) for k in ("s1", "s2", "s3", "s4", "s5", "s6", "s7")}}.get)
+        self.assertEqual(above, [("B", "s2")])
+        self.assertEqual(below, [("E", "s5"), ("F", "s6"), ("G", "s7")])
+        self.assertEqual(offscreen_codes([], 0, 100, codes), ([], []))
 
     def test_attribute_sheet_report_and_csv(self):
         p = Project.new("Report")

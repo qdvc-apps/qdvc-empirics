@@ -197,6 +197,16 @@ retrace your steps. The pages of single items are:
   **Double-click a speaker's name** in the left margin to open the
   Interactions Chart with that researcher or interviewee flashing. (If the
   chart is in its own window, that window comes forward instead.)
+- **Find** (⌘F, or the magnifying glass in the coding bar): a find bar above
+  the file, searching as you type and ignoring case and accents; Return or
+  ⌘G for the next match, ⇧Return or ⇧⌘G for the previous, Esc or Done to
+  close. Matches are highlighted, the current one more strongly; in a PDF,
+  every page is searched.
+- **Off-screen codes**: on an inductive layer, the top-right and
+  bottom-right corners name up to three open codes of selections above and
+  below what is on screen (and not also on screen), nearest first, then
+  "and N more" for a menu of the rest. Click one to go to its nearest
+  selection.
 - Everything is on Edit › Undo (⌘Z). Changes are saved as you go.
 - The keyboard button in the coding bar lists every key. Go › Next File Not
   Yet Coded (⌥⌘N) and the status menu in the toolbar (Not Started, In
@@ -263,8 +273,11 @@ reading). Code in the active layer (the toolbar's layer menu); other layers
 can show as underlines. Moving a selection or code to another layer (of the
 same kind) moves everything linked to it. The
 **Interlocutor layer** finds conversational turns from speaker header lines,
-forgiving inconsistent capitals, colons, line breaks, timestamps and
-Markdown emphasis, and maps each speaker to a researcher or interviewee
+forgiving inconsistent capitals, colons, line breaks, timestamps (before
+or after the name, as Otter and similar tools write them), Markdown
+emphasis, roles in parentheses, suffixes such as "Jr." and slashes; a
+speaker who speaks only once is found too, if their header is written like
+the others and looks like a person's name. It maps each speaker to a researcher or interviewee
 (File inspector › Speakers…); names then show in the left margin, running
 up beside each turn's line (see Coding a file), in greyscale so they never
 compete with code colours: interviewees dark, interviewers a lighter grey.
@@ -299,7 +312,9 @@ codes they are evidence for; theorising codes built on other theorising codes si
 further right. Each item is one line (icon, title, working identifier), or
 more with the toolbar's Lines menu. Click one to light up everything it is
 linked to and see it in the inspector; double-click to open it. Items
-nothing links to are left out unless you ask for them.
+nothing links to are left out unless you ask for them. Drag the edge of a
+column's heading to make it wider or narrower (double-click the edge for
+the usual width); widths are remembered on this Mac.
 
 **Interactions Chart** (Go menu): how researchers and interviewees have
 crossed paths through the empirical files. Researchers on the left,
@@ -318,7 +333,8 @@ chart back.
 
 **Lines** (the toolbar): 1 to 4. Above one line, the items in both charts
 and the rows of Empirical Files, Open Codes, Theorising Codes, Protocol
-Responses and Protocol Outcomes are that many lines tall, even when their
+Responses, Protocol Outcomes and the Apply Code to Selection palette are
+that many lines tall, even when their
 text is shorter (centred top to bottom), so long titles and names can be
 read in full. Remembered on this Mac.
 
@@ -473,6 +489,8 @@ icon template, built like the other QDVC apps' icons. It appears in the
 | ⌥⌘I | Inspector |
 | ⇧⌘1 | Welcome window |
 | ⌘R | Reload from disk |
+| ⌘F | Find in the file |
+| ⌘G / ⇧⌘G | Next / previous match |
 | ⌘W | Close a chart's own window; in the main window, remove the page on show from the Working Area (else nothing) |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 

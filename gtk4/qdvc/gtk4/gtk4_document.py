@@ -29,6 +29,7 @@ from .. import ui_prefs as U
 from ..records import FileKind, ProtocolPart, TextSpan
 from ..session import PROTOCOL_SEGMENT_COLOUR
 from . import gtk4_widgets as w
+from .gtk4_lists import fit_lines
 
 LEFT_SEGMENTS = 132
 LEFT_SPEAKERS = 30
@@ -52,6 +53,11 @@ def _rgba(hexstr: str, alpha: float) -> Gdk.RGBA:
     r, g, b = U.rgb(hexstr)
     c.red, c.green, c.blue, c.alpha = r, g, b, alpha
     return c
+
+
+#: Find: every match, and the current one (GNOME yellow and dark yellow).
+FIND_COLOUR = "#f6d32d"
+FIND_CURRENT_COLOUR = "#e5a50a"
 
 
 class DoubleClick:
@@ -204,6 +210,7 @@ class TextDocView:
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.vadj = self.scroller.get_vadjustment()
         self.vadj.connect("value-changed", self._scrolled)
+        self.vadj.connect("changed", lambda *_: self.page.hints.queue())
         self.widget = self.scroller
 
         self.buffer.connect("mark-set", self._mark_set)
@@ -310,6 +317,7 @@ class TextDocView:
         for span in s.time_indicators(self.file):
             b.apply_tag(dim_tag, self._iter(span.start), self._iter(span.end))
         if layer is None:
+            self._apply_find()
             self._queue_margins()
             return
         selections = layer.selections.get(self.file, [])
@@ -348,7 +356,23 @@ class TextDocView:
                                     underline_rgba=_rgba(colour, 0.9))
                     for sp in x.spans:
                         b.apply_tag(tag, self._iter(sp.start), self._iter(sp.end))
+        self._apply_find()
         self._queue_margins()
+
+    def _apply_find(self) -> None:
+        """Find: every match, the current one stronger, over the coding."""
+        s = self.s
+        if not s.find_visible or s.open_file_key != self.file:
+            return
+        b = self.buffer
+        table = b.get_tag_table()
+        found = self._tag("find", background_rgba=_rgba(FIND_COLOUR, 0.45))
+        current = self._tag("find-current", background_rgba=_rgba(FIND_CURRENT_COLOUR, 0.85))
+        found.set_priority(table.get_size() - 1)        # above any highlight made since
+        current.set_priority(table.get_size() - 1)
+        for i, m in enumerate(s.find_matches):
+            if m.page is None:
+                b.apply_tag(current if i == s.find_current else found, self._iter(m.start), self._iter(m.end))
 
     def _queue_margins(self) -> None:
         self.left.queue_draw()
@@ -447,10 +471,28 @@ class TextDocView:
 
     def _scrolled(self, adj) -> None:
         self.left.queue_draw()
+        self.page.hints.queue()
         bx, by = self.view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, 0, int(adj.get_value()))
         ok, it = self.view.get_iter_at_location(0, max(0, by))
         if ok:
             self.s.remember_position(self.file, self._u(it))
+
+    def hint_marks(self):
+        """The active layer's selections in this file as (key, top,
+        bottom), and the part on screen, all in the scrolled content's
+        coordinates (for CodeHints)."""
+        layer = self.s.active_layer
+        if layer is None:
+            return [], 0, 0
+        ok, origin = self.view.compute_point(self.clamp, _point(0, 0))
+        dy = origin.y if ok else 0
+        marks = []
+        for x in layer.selections.get(self.file, []):
+            if x.spans:
+                top, bottom = self._y_range(x.spans[0].start, x.spans[-1].end)
+                marks.append((x.key, top + dy, bottom + dy))
+        value = self.vadj.get_value()
+        return marks, value, value + self.vadj.get_page_size()
 
     def _restore_position(self) -> bool:
         pos = self.s.positions.get(self.file)
@@ -793,10 +835,8 @@ class PdfPageArea(Gtk.DrawingArea):
         # Highlights from the active layer, by their characters' boxes.
         s = v.s
         layer = s.active_layer
-        if layer is None:
-            return
         strength = max(10, min(80, int(s.config.get("highlight_strength") or 28))) / 100
-        for x in layer.selections.get(v.file, []):
+        for x in (layer.selections.get(v.file, []) if layer is not None else []):
             colour = "#8c8c8c" if x.irrelevant else s.selection_colour(x, layer)
             alpha = (0.25 if x.irrelevant else strength) * (2 if x.key == s.focused_selection else 1)
             r, g, b = U.rgb(colour)
@@ -813,6 +853,16 @@ class PdfPageArea(Gtk.DrawingArea):
             for rx, ry, rw, rh in v.line_boxes(self.index, sel[1], sel[2]):
                 cr.rectangle(rx, ry, rw, rh)
             cr.fill()
+        # Find: every match on this page, the current one stronger.
+        if s.find_visible and s.open_file_key == v.file:
+            for i, m in enumerate(s.find_matches):
+                if m.page != self.index:
+                    continue
+                r, g, b = U.rgb(FIND_CURRENT_COLOUR if i == s.find_current else FIND_COLOUR)
+                cr.set_source_rgba(r, g, b, 0.85 if i == s.find_current else 0.45)
+                for rx, ry, rw, rh in v.line_boxes(self.index, m.start, m.end):
+                    cr.rectangle(rx, ry, rw, rh)
+                cr.fill()
 
     def _char_at(self, wx, wy, exact: bool = False) -> int:
         """The character nearest a point; with ``exact``, -1 unless the point
@@ -1046,6 +1096,9 @@ class PdfDocView:
         self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.widget = self.scroller
         self.scroller.connect("notify::width", lambda *_: self._fit())
+        self.scroller.get_vadjustment().connect("value-changed", lambda *_: self.page.hints.queue())
+        self._hint_marks = None
+        self.scroller.get_vadjustment().connect("changed", self._layout_changed)
         GLib.idle_add(lambda: (self._fit(), False)[1])
 
     def page_obj(self, i: int):
@@ -1112,6 +1165,7 @@ class PdfDocView:
         self.refresh()
 
     def refresh(self) -> None:
+        self._hint_marks = None  # positions move with the scale and the selections
         for left, area, right in self.rows:
             ww, hh = area.widget_size()
             if area.get_width() and abs(area.get_width() - ww) > 1:
@@ -1131,6 +1185,40 @@ class PdfDocView:
 
     def focus(self) -> None:
         self.view.grab_focus()
+
+    def _layout_changed(self, *_) -> None:
+        self._hint_marks = None
+        self.page.hints.queue()
+
+    def hint_marks(self):
+        """The active layer's selections in this file as (key, top,
+        bottom), one per page a selection is on, and the part on screen, in
+        the scrolled content's coordinates (for CodeHints)."""
+        layer = self.s.active_layer
+        adj = self.scroller.get_vadjustment()
+        value = adj.get_value()
+        if layer is None:
+            return [], 0, 0
+        if self._hint_marks is not None:
+            return self._hint_marks, value, value + adj.get_page_size()
+        offsets = {}
+        marks = []
+        for x in layer.selections.get(self.file, []):
+            pages = {}
+            for sp in x.spans:
+                if sp.page is None or sp.page >= len(self.rows):
+                    continue
+                for _bx, by, _bw, bh in self.line_boxes(sp.page, sp.start, sp.end):
+                    a, z = pages.get(sp.page, (by, by + bh))
+                    pages[sp.page] = (min(a, by), max(z, by + bh))
+            for i, (a, z) in pages.items():
+                if i not in offsets:
+                    ok, pt = self.rows[i][1].compute_point(self.view, _point(0, 0))
+                    offsets[i] = pt.y if ok else None
+                if offsets[i] is not None:
+                    marks.append((x.key, a + offsets[i], z + offsets[i]))
+        self._hint_marks = marks
+        return marks, value, value + adj.get_page_size()
 
     def reveal(self, spans) -> None:
         if not spans or spans[0].page is None:
@@ -1227,19 +1315,23 @@ class CodePalette(Gtk.Box):
         if self.s.focused_selection and not self.s.has_text_selection:
             applied = {t.key for t in self.s.tags_of(self.s.focused_selection)}
         self.rows = rows
+        lines = self.s.row_lines    # each row as many lines tall as the Lines menu says
         for kind, data in rows:
             if kind == "tag":
                 slot = self.s.quick_slot(data.key)
-                box = w.hbox(w.dot(data.colour), w.label(data.name, ellipsize=True, hexpand=True),
+                name = w.label(data.name, ellipsize=True, hexpand=True)
+                box = w.hbox(w.dot(data.colour), name,
                              w.label(self.s.wid(data.key), "dim", "caption"),
                              w.icon("object-select-symbolic", "Already on this selection") if data.key in applied
                              else None,
                              w.label(str(slot), "quick-slot") if slot else None, spacing=8)
                 if data.detail:
                     box.set_tooltip_text(data.detail)
+                fit_lines(name, lines, box)
             else:
-                box = w.hbox(w.icon("list-add-symbolic"),
-                             w.label(f"New {self.s.code_noun} “{data}”", ellipsize=True, hexpand=True), spacing=8)
+                name = w.label(f"New {self.s.code_noun} “{data}”", ellipsize=True, hexpand=True)
+                box = w.hbox(w.icon("list-add-symbolic"), name, spacing=8)
+                fit_lines(name, lines, box)
             box.add_css_class("palette-row")
             row = Gtk.ListBoxRow(child=box)
             row.data = (kind, data)
@@ -1549,6 +1641,175 @@ class CodingBar(Gtk.Box):
 # ---------------------------------------------------------------------------------------------
 # The page
 
+class FindBar:
+    """Ctrl+F: the find bar above a file. Return or Ctrl+G for the next
+    match, Shift+Return or Ctrl+Shift+G for the previous, Esc or Done to
+    close. Searches as you type, ignoring case and accents."""
+
+    def __init__(self, page):
+        self.page = page
+        s = self.s = page.s
+        self.entry = Gtk.SearchEntry(placeholder_text="Find in this file", width_chars=28)
+        self.status = w.label("", "dim", "caption", "numeric")
+        self.prev = w.button("", lambda: s.find_next(-1), "flat", icon_name="go-up-symbolic",
+                             tooltip="Previous match (Shift+Return, Ctrl+Shift+G)")
+        self.next = w.button("", lambda: s.find_next(1), "flat", icon_name="go-down-symbolic",
+                             tooltip="Next match (Return, Ctrl+G)")
+        done = w.button("Done", s.hide_find, "flat", tooltip="Close (Esc)")
+        self.widget = w.hbox(self.entry, self.status, self.prev, self.next, w.label("", hexpand=True), done,
+                             spacing=6)
+        self.widget.add_css_class("toolbar")
+        self._syncing = False
+        self._shown = False
+        self.entry.connect("search-changed", self._changed)
+        self.entry.connect("activate", lambda *_: s.find_next(1))
+        self.entry.connect("next-match", lambda *_: s.find_next(1))
+        self.entry.connect("previous-match", lambda *_: s.find_next(-1))
+        self.entry.connect("stop-search", lambda *_: s.hide_find())
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._key)
+        self.entry.add_controller(keys)
+
+    def _changed(self, entry) -> None:
+        if not self._syncing:
+            self.s.set_find_query(entry.get_text())
+
+    def _key(self, ctrl, keyval, code, state) -> bool:
+        if Gdk.keyval_name(keyval) in ("Return", "KP_Enter") and state & Gdk.ModifierType.SHIFT_MASK:
+            self.s.find_next(-1)
+            return True
+        return False
+
+    def focus(self) -> None:
+        self.entry.grab_focus()
+
+    def refresh(self) -> None:
+        s = self.s
+        visible = s.find_visible
+        self.widget.set_visible(visible)
+        if not visible:
+            if self._shown:
+                self._shown = False
+                self.page.focus()
+            return
+        if self.entry.get_text() != s.find_query and not self.entry.has_focus():
+            self._syncing = True
+            self.entry.set_text(s.find_query)
+            self._syncing = False
+        status = s.find_status
+        self.status.set_text(status)
+        if status == "Not found":
+            self.status.add_css_class("warning")
+        else:
+            self.status.remove_css_class("warning")
+        self.prev.set_sensitive(bool(s.find_matches))
+        self.next.set_sensitive(bool(s.find_matches))
+        if not self._shown:
+            self._shown = True
+            GLib.idle_add(lambda: (self.focus(), False)[1])
+
+
+class CodeHints:
+    """The hints at the top-right and bottom-right corners of a file: the
+    open codes of selections above and below what is on screen (and not
+    also on screen), nearest first, up to three each and then "and N more".
+    Clicking one shows its nearest selection. Only for an inductive layer."""
+
+    LIMIT = 3
+
+    def __init__(self, page):
+        self.page = page
+        self.s = page.s
+        self.top = self._panel(Gtk.Align.START)
+        self.bottom = self._panel(Gtk.Align.END)
+        self._shown = (None, None)
+        self._queued = False
+
+    def _panel(self, valign) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, halign=Gtk.Align.END, valign=valign,
+                      margin_top=10, margin_bottom=10, margin_end=18, visible=False)
+        box.add_css_class("card")
+        box.add_css_class("code-hints")
+        return box
+
+    def widgets(self) -> tuple:
+        return self.top, self.bottom
+
+    def queue(self) -> None:
+        """Recomputes once the view has settled (scrolling sends many
+        changes)."""
+        if self._queued:
+            return
+        self._queued = True
+
+        def run():
+            self._queued = False
+            view = self.page.view
+            if view is None or not hasattr(view, "hint_marks"):
+                self.show([], [])
+            else:
+                self.update(*view.hint_marks())
+            return False
+        GLib.idle_add(run)
+
+    def update(self, marks, top: float, bottom: float) -> None:
+        layer = self.s.active_layer
+        if layer is None or not layer.is_inductive or bottom <= top:
+            self.show([], [])
+            return
+        from ..reports import offscreen_codes
+        above, below = offscreen_codes(marks, top, bottom, self.s.open_codes_of)
+        self.show(above, below)
+
+    def show(self, above, below) -> None:
+        key = (tuple(above), tuple(below))
+        if key == self._shown:
+            return
+        self._shown = key
+        self._fill(self.top, "Above", above)
+        self._fill(self.bottom, "Below", below)
+
+    def _row(self, code, selection, after=None) -> Gtk.Button:
+        c = self.s.project.code(code)
+        name = c.name if c is not None else code
+        content = w.hbox(w.dot(c.colour if c is not None else "#8e8e93"),
+                         w.label(name, ellipsize=True, max_width_chars=28), spacing=6)
+        b = Gtk.Button(child=content)
+        b.add_css_class("flat")
+        b.set_tooltip_text(f"Show “{name}”")
+
+        def go(*_):
+            if after is not None:
+                after()
+            self.s.show_selection(selection)
+        b.connect("clicked", go)
+        return b
+
+    def _fill(self, box: Gtk.Box, caption: str, hints) -> None:
+        w.clear(box)
+        box.set_visible(bool(hints))
+        if not hints:
+            return
+        box.append(w.label(caption, "caption", "dim", margin_start=6, margin_top=2))
+        for code, sel in hints[:self.LIMIT]:
+            box.append(self._row(code, sel))
+        rest = hints[self.LIMIT:]
+        if rest:
+            pop = Gtk.Popover()
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            for code, sel in rest:
+                inner.append(self._row(code, sel, after=pop.popdown))
+            sc = Gtk.ScrolledWindow(child=inner, propagate_natural_height=True, max_content_height=360,
+                                    propagate_natural_width=True)
+            sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            pop.set_child(sc)
+            more = Gtk.MenuButton(label=f"and {len(rest)} more", popover=pop, always_show_arrow=False)
+            more.add_css_class("flat")
+            more.set_halign(Gtk.Align.START)
+            box.append(more)
+
+
 class DocumentPage:
     def __init__(self, win, file_key: str):
         self.win = win
@@ -1564,7 +1825,11 @@ class DocumentPage:
         self.overlay = Gtk.Overlay(hexpand=True, vexpand=True)
         self.overlay.add_overlay(self.palette)
         self.overlay.add_overlay(self.protocol_palette)
-        self.widget = w.vbox(self.overlay, self.progress, self.bar, spacing=0)
+        self.hints = CodeHints(self)
+        for hw in self.hints.widgets():
+            self.overlay.add_overlay(hw)
+        self.find = FindBar(self)
+        self.widget = w.vbox(self.find.widget, self.overlay, self.progress, self.bar, spacing=0)
         self._state = None
         self.load()
 
@@ -1580,6 +1845,7 @@ class DocumentPage:
             self.overlay.set_child(self.view.widget)
         else:
             self.view = None
+            self.hints.show([], [])
             if state[0] == "no_full_texts":
                 page = w.status_page("Where Are the Full-Texts?",
                                      "This computer doesn't know where this project's full-texts folder is yet.",
@@ -1603,6 +1869,8 @@ class DocumentPage:
             return
         if self.view is not None:
             self.view.refresh()
+        self.hints.queue()
+        self.find.refresh()
         self.progress.update()
         self.bar.refresh()
         self.sync_palettes()

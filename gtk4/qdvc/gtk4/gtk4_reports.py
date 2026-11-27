@@ -63,12 +63,30 @@ class ReportPage:
 CHART_TITLES = {"codingChart": "Inductive Coding Chart", "interactionsChart": "Interactions Chart"}
 
 
+def chart_widths(config, chart: str) -> list:
+    """A chart's column widths from the preferences (0: the usual width).
+    The preferences file gives numbers inside a mapping back as text."""
+    stored = (config.get("chart_widths", {}) or {}).get(chart, []) or []
+    out = []
+    for x in stored:
+        try:
+            out.append(max(0, int(x)))
+        except (TypeError, ValueError):
+            out.append(0)
+    return out
+
+
 class ChartArea(Gtk.DrawingArea):
     """A chart's columns, links and items (CodingChart.swift). Each item is
     as many lines tall as the Lines menu says, its text centred top to
     bottom however short it is. Click an item to light up what it is linked
-    to; double-click to open it."""
-    COL_W = 210
+    to; double-click to open it. Drag the handle to the right of a column
+    (the grip by its heading) to resize it, double-click it for the usual
+    width; widths are remembered, per chart."""
+    COL_W = 210          # a column's usual width
+    MIN_W = 120
+    MAX_W = 720
+    HANDLE = 6           # how far right of a column's edge its handle is
     GAP = 70
     BOX_H = 22          # one line
     ROW_GAP = 6
@@ -83,10 +101,69 @@ class ChartArea(Gtk.DrawingArea):
         self.flashing: set = set()
         self.flash_on = False
         self.lines = 1
+        self.widths: list = chart_widths(page.s.config, page.chart)
+        self._resizing = None     # (column, width when the drag began)
         self.set_draw_func(self._draw)
         g = Gtk.GestureClick(button=1)
         g.connect("pressed", self._click)
         self.add_controller(g)
+        drag = Gtk.GestureDrag(button=1)
+        drag.connect("drag-begin", self._drag_begin)
+        drag.connect("drag-update", self._drag_update)
+        drag.connect("drag-end", self._drag_end)
+        self.add_controller(drag)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", lambda _c, x, y: self.set_cursor_from_name(
+            "col-resize" if self._handle_at(x) is not None else None))
+        self.add_controller(motion)
+
+    # Column widths -----------------------------------------------------------------------------
+
+    def col_w(self, c: int) -> int:
+        w = self.widths[c] if c < len(self.widths) and self.widths[c] else self.COL_W
+        return max(self.MIN_W, min(self.MAX_W, w))
+
+    def col_x(self, c: int) -> int:
+        return 12 + sum(self.col_w(k) + self.GAP for k in range(c))
+
+    def _handle_at(self, x: float):
+        """The column whose handle is under x, if any."""
+        for c in range(len(self.chart.columns)):
+            edge = self.col_x(c) + self.col_w(c) + self.HANDLE
+            if abs(x - edge) <= 5:
+                return c
+        return None
+
+    def set_width(self, c: int, width) -> None:
+        """A column's new width, or (None) its usual one (stored as 0)."""
+        while len(self.widths) <= c:
+            self.widths.append(0)
+        self.widths[c] = 0 if width is None else int(max(self.MIN_W, min(self.MAX_W, width)))
+        self.set_chart(self.chart, self.lines)
+
+    def save_widths(self) -> None:
+        s = self.page.s
+        all_widths = dict(s.config.get("chart_widths", {}) or {})
+        all_widths[self.page.chart] = self.widths
+        s.set_pref("chart_widths", all_widths)
+
+    def _drag_begin(self, g, x, y) -> None:
+        c = self._handle_at(x)
+        if c is None:
+            g.set_state(Gtk.EventSequenceState.DENIED)    # a click: the click gesture's
+            return
+        g.set_state(Gtk.EventSequenceState.CLAIMED)
+        self._resizing = (c, self.col_w(c))
+
+    def _drag_update(self, g, dx, dy) -> None:
+        if self._resizing is not None:
+            c, start = self._resizing
+            self.set_width(c, start + dx)
+
+    def _drag_end(self, g, dx, dy) -> None:
+        if self._resizing is not None:
+            self._resizing = None
+            self.save_widths()
 
     def line_height(self) -> int:
         lay = self.create_pango_layout("Ag")
@@ -104,13 +181,14 @@ class ChartArea(Gtk.DrawingArea):
         tallest = rows * (bh + self.ROW_GAP)
         self.boxes = {}
         for ci, col in enumerate(chart.columns):
-            x = 12 + ci * (self.COL_W + self.GAP)
+            x = self.col_x(ci)
             top = self.TOP + max(0, (tallest - len(col) * (bh + self.ROW_GAP)) // 2)
             for ri, key in enumerate(col):
-                self.boxes[key] = (x, top + ri * (bh + self.ROW_GAP), self.COL_W, bh)
+                self.boxes[key] = (x, top + ri * (bh + self.ROW_GAP), self.col_w(ci), bh)
         if self.selected not in self.boxes:
             self.selected = None
-        self.set_content_width(24 + len(chart.columns) * (self.COL_W + self.GAP))
+        n = len(chart.columns)
+        self.set_content_width(24 + sum(self.col_w(c) for c in range(n)) + max(0, n - 1) * self.GAP)
         self.set_content_height(self.TOP + tallest + 20)
         self.queue_draw()
 
@@ -132,11 +210,17 @@ class ChartArea(Gtk.DrawingArea):
         lit = self.chart.connected(self.selected) if self.selected else None
         fg = _fg()
         for ci, _col in enumerate(self.chart.columns):
-            x = 12 + ci * (self.COL_W + self.GAP)
-            lay = _layout(cr, heads[ci] if ci < len(heads) else "", 9, bold=True)
+            x = self.col_x(ci)
+            lay = _layout(cr, heads[ci] if ci < len(heads) else "", 9, bold=True, width=self.col_w(ci))
+            lay.set_ellipsize(Pango.EllipsizeMode.END)
             cr.set_source_rgba(*fg, 0.6)
             cr.move_to(x, 8)
             PangoCairo.show_layout(cr, lay)
+            # The resize handle's grip, by the heading.
+            hx = x + self.col_w(ci) + self.HANDLE
+            cr.set_source_rgba(*fg, 0.3)
+            cr.rectangle(hx - 1.5, 8, 3, 16)
+            cr.fill()
         for a, b in self.chart.edges:
             if a not in self.boxes or b not in self.boxes:
                 continue
@@ -188,6 +272,12 @@ class ChartArea(Gtk.DrawingArea):
             PangoCairo.show_layout(cr, lw)
 
     def _click(self, g, n, x, y) -> None:
+        c = self._handle_at(x)
+        if c is not None:
+            if n == 2:
+                self.set_width(c, None)     # double-click a handle: the usual width
+                self.save_widths()
+            return
         for key, (bx, by, bw, bh) in self.boxes.items():
             if bx <= x <= bx + bw and by <= y <= by + bh:
                 if n == 2:

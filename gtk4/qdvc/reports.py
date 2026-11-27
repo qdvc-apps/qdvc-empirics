@@ -174,6 +174,32 @@ class InteractionsChart:
         return CodingChart(reduce_crossings(columns, sorted_edges), sorted_edges, unlinked)
 
 
+def offscreen_codes(marks, top: float, bottom: float, codes) -> tuple:
+    """The hints at the top and bottom corners of a file's page
+    (OffscreenCodes in Reports.swift): the open codes of the selections
+    above and below what is on screen that aren't also on screen, nearest
+    first, each as (code, its nearest selection). ``marks`` are (selection,
+    top, bottom), a selection or a piece of it across PDF pages; ``codes``
+    gives a selection's open codes. A selection partly on screen is on
+    screen."""
+    in_view = set()
+    for sel, a, z in marks:
+        if z > top and a < bottom:
+            in_view.update(codes(sel))
+
+    def collect(items):
+        seen, out = set(), []
+        for sel, _a, _z in items:
+            for c in codes(sel):
+                if c not in in_view and c not in seen:
+                    seen.add(c)
+                    out.append((c, sel))
+        return out
+    above = sorted((m for m in marks if m[2] <= top), key=lambda m: (-m[2], m[0]))
+    below = sorted((m for m in marks if m[1] >= bottom), key=lambda m: (m[1], m[0]))
+    return collect(above), collect(below)
+
+
 def reduce_crossings(start, edges) -> list:
     """Barycentre ordering, sweeping right then left four times."""
     columns = [list(c) for c in start]

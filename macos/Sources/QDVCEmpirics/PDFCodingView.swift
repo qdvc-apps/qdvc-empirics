@@ -24,6 +24,8 @@ struct PDFCodingView: View {
     @Environment(AppModel.self) private var model
     let fileKey: String
     let document: PDFDocument
+    /// The open codes above and below the screen (CodeHints).
+    @State private var hints = CodeHintsState()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,9 +42,12 @@ struct PDFCodingView: View {
                 baseRotations: model.documents.pageRotations[fileKey] ?? [],
                 reveal: model.reveal?.file == fileKey ? model.reveal : nil,
                 clearRevision: model.clearTextSelectionRevision,
-                position: model.positions[fileKey]
+                position: model.positions[fileKey],
+                hintSources: model.stripeSources(file: fileKey),
+                hints: hints
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { OffscreenCodeHints(model: model, state: hints) }
             Divider()
             CodingProgressBar(fileKey: fileKey)
             CodingBar(fileKey: fileKey)
@@ -71,6 +76,13 @@ struct PDFCodingView: View {
                         ? NSColor.protocolSegment.withAlphaComponent(0.18)
                         : model.selectionColour(s, in: layer).withAlphaComponent(focused ? min(0.8, strength + 0.3) : strength + 0.1)
                 result.append(PDFHighlight(key: s.key, spans: s.spans, color: color))
+            }
+        }
+        // Find: every match, the current one stronger.
+        if model.findVisible, model.findFile == fileKey {
+            for (i, m) in model.findMatches.enumerated() {
+                let alpha: CGFloat = i == model.findCurrent ? 0.9 : 0.45
+                result.append(PDFHighlight(key: "find-\(i)", spans: [m], color: NSColor.findHighlightColor.withAlphaComponent(alpha)))
             }
         }
         return result
@@ -152,6 +164,9 @@ struct PDFCodingRepresentable: NSViewRepresentable {
     var reveal: RevealRequest?
     var clearRevision: Int
     var position: Int?
+    /// The active layer's selections, for the hints (shown stripes or not).
+    var hintSources: [StripeSource] = []
+    var hints: CodeHintsState?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -213,10 +228,12 @@ struct PDFCodingRepresentable: NSViewRepresentable {
             if !initial { view.layoutDocumentView() }
             c.marginsDirty = true
         }
-        if c.appliedStripes != stripes || c.appliedSegments != segments || c.appliedShow != [showStripes, showLabels] {
+        if c.appliedStripes != stripes || c.appliedSegments != segments || c.appliedShow != [showStripes, showLabels]
+            || c.appliedHintSources != hintSources {
             c.appliedStripes = stripes
             c.appliedSegments = segments
             c.appliedShow = [showStripes, showLabels]
+            c.appliedHintSources = hintSources
             c.marginsDirty = true
         }
         if c.marginsDirty, !initial {
@@ -276,6 +293,10 @@ struct PDFCodingRepresentable: NSViewRepresentable {
         var programmatic = false
         var appliedRotations: [Int: Int]?
         var appliedStripes: [StripeSource]?
+        var appliedHintSources: [StripeSource]?
+        /// Where each selection of the active layer is, for the hints.
+        var hintMarks: [OffscreenCodes.Mark] = []
+        weak var observedClip: NSClipView?
         var appliedSegments: [SegmentSource]?
         var appliedShow: [Bool] = []
         var marginsDirty = true
@@ -288,6 +309,18 @@ struct PDFCodingRepresentable: NSViewRepresentable {
         /// Zooming, a new layout or document: the margins follow the pages.
         @objc func geometryChanged(_ note: Notification) {
             layoutMargins()
+        }
+
+        /// Scrolling: the hints follow what is on screen.
+        @objc func scrolled(_ note: Notification) {
+            updateHints(marks: nil)
+        }
+
+        /// The part of the pages on screen, in the margins' coordinates.
+        func updateHints(marks: [OffscreenCodes.Mark]?) {
+            guard let host, let parent, let hints = parent.hints else { return }
+            let r = host.visibleRect
+            hints.update(parent.model, marks: marks, visible: Double(r.minY)...Double(max(r.minY, r.maxY)))
         }
 
         /// A new width may leave room for more, or less, beside the pages.
@@ -416,6 +449,26 @@ struct PDFCodingRepresentable: NSViewRepresentable {
             }
             host.interactive = interactive
             host.rootView = PDFMarginsView(model: parent.model, fileKey: parent.fileKey, layout: layout)
+            // The hints: every selection of the active layer (shown stripes
+            // or not), and scrolling followed.
+            var marks: [OffscreenCodes.Mark] = []
+            for st in parent.hintSources {
+                for piece in pieces(st.spans) {
+                    marks.append(OffscreenCodes.Mark(selection: st.key, top: Double(piece.rect.minY),
+                                                     bottom: Double(piece.rect.maxY)))
+                }
+            }
+            hintMarks = marks
+            if let clip = view.documentView?.enclosingScrollView?.contentView, clip !== observedClip {
+                if let old = observedClip {
+                    NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: old)
+                }
+                clip.postsBoundsChangedNotifications = true
+                NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)),
+                                                       name: NSView.boundsDidChangeNotification, object: clip)
+                observedClip = clip
+            }
+            updateHints(marks: marks)
         }
 
         /// Links in PDFs are never followed: nothing opens a browser.

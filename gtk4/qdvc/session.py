@@ -11,7 +11,8 @@ or the session state changed), "page" (the sidebar item changed),
 selection or text selection changed), "palette" (the code or protocol
 palette opened or closed), "prefs" (reading preferences changed), "popout"
 ((chart page, True or False): a chart moved into a window of its own, or
-back), "flash" (a ChartFlash for the chart on show to take).
+back), "flash" (a ChartFlash for the chart on show to take), "find" (the
+find bar, its query or its matches changed).
 
 Pages are strings: list pages ("files", "openCodes", …) and item pages
 ("file:f-…", "code:c-…", "protocol:pr-…", "aprioriCode:apc-…",
@@ -36,7 +37,7 @@ from .model import Project, ProjectIndex
 from .reports import InteractionsChart
 from .records import (
     CodeKind, CodingStatus, FileKind, Keys, LayerComponent, LayerKind, ProtocolPart, ProtocolSegment,
-    Researcher, ResponseID, RuleError, SpeakerMap,
+    Researcher, ResponseID, RuleError, SpeakerMap, TextSpan,
 )
 from .textedits import quote
 
@@ -54,6 +55,29 @@ def item_kind(item: Optional[str]) -> Optional[str]:
     if not item or ":" not in item:
         return None
     return item.split(":", 1)[0]
+
+
+def find_in(text: str, folded_query: str) -> list:
+    """(start, end) code-point offsets of every match of an already folded
+    query (textfold.fold_chars) in ``text``, ignoring case and accents:
+    each character is folded on its own, so offsets map back exactly."""
+    if not folded_query:
+        return []
+    folded = []
+    owner = []
+    for i, c in enumerate(text):
+        fc = textfold.fold_chars(c)
+        folded.append(fc)
+        owner.extend([i] * len(fc))
+    hay = "".join(folded)
+    out = []
+    at = hay.find(folded_query)
+    while at >= 0:
+        a = owner[at]
+        z = owner[at + len(folded_query) - 1] + 1
+        out.append((a, z))
+        at = hay.find(folded_query, at + max(1, len(folded_query)))
+    return out
 
 
 def item_key(item: Optional[str]) -> Optional[str]:
@@ -214,6 +238,11 @@ class Session:
         self._flash_counter = 0
         #: A protocol whose page opens in its editor (Edit Items, a new one).
         self.protocol_to_edit: Optional[str] = None
+        #: Find in the file on show (Ctrl+F): matches are UTF-16 TextSpans.
+        self.find_visible = False
+        self.find_query = ""
+        self.find_matches: list = []
+        self.find_current = 0
 
     # Listeners --------------------------------------------------------------------
 
@@ -806,6 +835,13 @@ class Session:
         if self.page and self.is_open:
             self.config.pset(self.pkey, "last_item", self.page)
         f = self.open_file_key
+        # Find stays open from file to file, searching the one on show.
+        if self.find_visible:
+            if f:
+                self.run_find()
+            else:
+                self.find_visible = False
+                self.find_matches = []
         if f:
             if self.focused_selection and self.index.file_of.get(self.focused_selection) != f:
                 self.focused_selection = None
@@ -861,6 +897,85 @@ class Session:
         if key:
             self.inspector_tab = "selection"
         self.emit("selection")
+
+    # Find in a file -----------------------------------------------------------------------------
+
+    FIND_LIMIT = 5000
+
+    def show_find(self) -> None:
+        """Ctrl+F: the find bar above the file (with the selected text, if a
+        short one)."""
+        if not self.open_file_key:
+            return
+        picked = self.text_selection_quote.strip() if self.has_text_selection else ""
+        if picked and len(picked) <= 80 and "\n" not in picked:
+            self.find_query = picked
+        self.find_visible = True
+        self.run_find()
+        self.emit("find")
+
+    def hide_find(self) -> None:
+        self.find_visible = False
+        self.find_matches = []
+        self.emit("find")
+
+    def set_find_query(self, query: str) -> None:
+        """Typing in the find field: searches as you type, showing the first
+        match."""
+        if query == self.find_query:
+            return
+        self.find_query = query
+        self.find_current = 0
+        self.run_find()
+        self._reveal_match()
+        self.emit("find")
+
+    def find_next(self, step: int) -> None:
+        """Ctrl+G / Ctrl+Shift+G, Return / Shift+Return: next or previous,
+        round the end."""
+        if not self.find_matches:
+            return
+        self.find_current = (self.find_current + step) % len(self.find_matches)
+        self._reveal_match()
+        self.emit("find")
+
+    @property
+    def find_status(self) -> str:
+        """"3 of 12", "Not found" or nothing."""
+        if not self.find_query.strip():
+            return ""
+        if not self.find_matches:
+            return "Not found"
+        more = "+" if len(self.find_matches) >= self.FIND_LIMIT else ""
+        return f"{self.find_current + 1} of {len(self.find_matches)}{more}"
+
+    def run_find(self) -> None:
+        """Finds the query in the file on show (each page of a PDF), ignoring
+        case and accents."""
+        q = textfold.fold_chars(self.find_query.strip())
+        key = self.open_file_key
+        f = self.project.files.get(key) if key else None
+        pages = self.pages(key) if f is not None and q else None
+        found = []
+        for i, text in enumerate(pages or []):
+            for a, z in find_in(text, q):
+                t = u16.u16(text)
+                start, length = t.span_of(a, z)
+                found.append(TextSpan(i if f.kind is FileKind.PDF else None, start, length))
+                if len(found) >= self.FIND_LIMIT:
+                    break
+            if len(found) >= self.FIND_LIMIT:
+                break
+        self.find_matches = found
+        if self.find_current >= len(found):
+            self.find_current = 0
+
+    def _reveal_match(self) -> None:
+        key = self.open_file_key
+        if key and self.find_current < len(self.find_matches):
+            self._reveal_counter += 1
+            self.reveal = RevealRequest(key, [self.find_matches[self.find_current]], self._reveal_counter)
+            self.emit("reveal", self.reveal)
 
     # Charts: flashing items, windows of their own ------------------------------------------
 

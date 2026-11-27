@@ -76,6 +76,9 @@ inspector, so it picks up Liquid Glass on macOS 26 without custom chrome.
   monogram, labelled fields and the transcripts they speak in).
 - **Back and Forward** in the Go menu (⌃⌘← / ⌃⌘→), as in Finder and
   Safari, since following a code from a quote and back is a common move.
+- **Charts' columns** can be dragged wider or narrower at their headings'
+  edges (double-click for the usual width), and keep their widths per chart
+  on this Mac.
 - **Document.** Text in a readable column, the Interlocutor layer's speaker
   names in a narrow left margin (greyscale: interviewees dark, interviewers
   lighter): a line down each turn, the name in capitals beside it on the
@@ -88,7 +91,12 @@ inspector, so it picks up Liquid Glass on macOS 26 without custom chrome.
   they show whole), and the coding bar below. Irrelevant text is greyed out
   whole, in the same faint grey, including the speaker header and margin
   name of a turn whose words are all irrelevant. The
-  code palette floats at the top, like Spotlight. The page shares its width
+  code palette floats at the top, like Spotlight. Find (⌘F) is a bar above
+  the page, as in Safari and Xcode, rather than the text system's own find
+  bar, so it works the same on text and PDFs. Small panels at the top-right
+  and bottom-right corners name the open codes just out of view above and
+  below (three each, then "and N more"), so a coder sees what is coming
+  without scrolling. The page shares its width
   in a fixed order of sacrifice (`ColumnLayout`): outer margins, then a
   quarter of the text width, then the code names, then the text (the
   speaker margin is narrow already); the coding bar falls back to compact
@@ -297,7 +305,11 @@ refused if a moved selection would overlap text of the other kind
 land on a file following another protocol there.
 
 The Interlocutor layer is not a coding layer: it is derived from the text
-(speaker header lines) plus a per-file mapping of labels to people.
+(speaker header lines) plus a per-file mapping of labels to people. A label
+is a speaker when it heads a turn at least twice; a label seen once counts
+only when the file's other speakers are written the same way (inline or
+with a time after the name) and it looks like a person's name, so "Note:"
+or "Yes:" at the start of a line stays text.
 
 ## Choices worth revisiting
 

@@ -330,6 +330,16 @@ final class AppModel {
     /// A protocol whose page should open in its editor rather than for
     /// reading (asked for with Edit Items…, or a protocol just made).
     var protocolToEdit: String?
+    // MARK: Find in a file (AppModel+Find.swift)
+
+    var findVisible = false
+    var findQuery = ""
+    /// Where the query is found in the file on show (pages for a PDF).
+    var findMatches: [TextSpan] = []
+    var findCurrent = 0
+    /// Bumped to put the keyboard focus in the find field.
+    var findFocusRevision = 0
+
     @ObservationIgnored weak var mainWindow: NSWindow?
     @ObservationIgnored var chartWindows: [ChartKind: NSWindow] = [:]
     @ObservationIgnored var flashCounter = 0
@@ -1004,6 +1014,10 @@ final class AppModel {
         if let item = sidebar {
             DeviceStore.setString(item.encoded, "lastItem", project: project.settings.key)
         }
+        // Find stays open from file to file, searching the one on show.
+        if findVisible {
+            if case .file = sidebar { runFind() } else { findVisible = false; findMatches = [] }
+        }
         if case .file(let k) = sidebar {
             if let s = focusedSelection, index.fileOf[s] != k { focusedSelection = nil }
             if focusedSelection == nil, inspectorTab == .selection { inspectorTab = .file }
@@ -1047,6 +1061,12 @@ final class AppModel {
         inspectorTab = .selection
         revealCounter += 1
         reveal = RevealRequest(file: s.fileKey, spans: s.spans, revision: revealCounter)
+    }
+
+    /// Scrolls the file on show to some text and flashes it (find).
+    func reveal(_ spans: [TextSpan], in file: String) {
+        revealCounter += 1
+        reveal = RevealRequest(file: file, spans: spans, revision: revealCounter)
     }
 
     /// Focuses a selection without scrolling (it is already in view).
